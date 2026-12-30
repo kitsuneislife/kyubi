@@ -98,12 +98,27 @@ test("nothing starts, risks or harms by default", function()
 		if e.type == "toggle" and e.risk then
 			eq(e.default, false, e.id)
 		end
-		if string.find(e.desc, "^Can't be undone") then
-			assert(e.risk and e.default == false, e.id)
+	end
+	-- the menu shows both texts, so the risk is said once
+	for _, id in { "FarmAutoAssess", "FarmRerollReincarnate" } do
+		assert(string.find(schema.byId[id].risk, "^Can't be undone"), id)
+		for _, word in { "undone", "fail", "lose", "lost" } do
+			assert(not string.find(schema.byId[id].desc, word, 1, true), id .. " says its risk twice")
 		end
 	end
-	for _, id in { "FarmAutoAssess", "FarmRerollReincarnate" } do
-		assert(string.find(schema.byId[id].desc, "^Can't be undone"), id)
+end)
+
+test("the menu's own settings and the keys of the old hub exist", function()
+	eq(schema.byId.UiHideKey.default, "RightShift")
+	eq(schema.byId.UiPauseKey.default, "None")
+	eq(schema.byId.UiScale.default, 100)
+	eq(schema.byId.UiReduceMotion.default, false)
+	eq(schema.byId.FarmBossTargets.label, "Bosses to fight")
+	local store = open({ ParryKey = "P", EspKey = "None" })
+	eq(store:get("ParryKey"), "P")
+	for toggle, key in { ParryEnabled = "ParryKey", InstaKillEnabled = "InstaKillKey", QuestArrowEnabled = "QuestArrowKey", EspEnabled = "EspKey" } do
+		eq(schema.byId[toggle].key, key)
+		eq(schema.byId[key].default, "None", key)
 	end
 end)
 

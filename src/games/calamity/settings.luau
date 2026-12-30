@@ -118,8 +118,8 @@ section("Farm", "Bosses", {
 		id = "FarmBossTargets",
 		type = "set",
 		default = { "choso", "naoya", "jogo", "hanami", "toji", "yuta" },
-		label = "Bosses",
-		desc = "The bosses to fight. Levels are advice from the guide, not a limit.",
+		label = "Bosses to fight",
+		desc = "Levels are advice from the guide, not a limit.",
 		options = {
 			option("choso", "Choso", nil, "Level 40"),
 			option("naoya", "Naoya Zenin", nil, "Level 42"),
@@ -200,10 +200,9 @@ section("Farm", "Grade", {
 		type = "toggle",
 		default = false,
 		label = "Take the assessment",
-		desc = "Can't be undone. Starts the assessment once you are ready. "
-			.. "You can fail it by dying or by hitting a civilian. One try per grade.",
+		desc = "Starts the assessment once you are ready. One try per grade.",
 		shownFor = { goal("grade") },
-		risk = "You can fail the assessment, and the result can't be undone.",
+		risk = "Can't be undone. You fail it by dying or by hitting a civilian.",
 		hook = "assessment",
 	},
 })
@@ -266,10 +265,9 @@ section("Farm", "Reroll", {
 		type = "toggle",
 		default = false,
 		label = "Reincarnate at 60",
-		desc = "Can't be undone. Uses up every life at Curse 60 with 250,000 yen saved, then starts over "
-			.. "at level 1. You lose your level and skill tree, and keep yen and items.",
+		desc = "At Curse 60 with 250,000 yen saved, starts over at level 1. You keep yen and items.",
 		shownFor = { goal("reroll") },
-		risk = "This uses up every life. Your level and skill tree are lost.",
+		risk = "Can't be undone. It uses up every life, and you lose your level and skill tree.",
 	},
 })
 
@@ -524,11 +522,19 @@ end
 
 section("Fight", "Auto Parry", {
 	{
+		id = "ParryKey",
+		type = "key",
+		default = Schema.NO_KEY,
+		label = "Auto Parry key",
+		desc = "Turns Auto Parry on and off.",
+	},
+	{
 		id = "ParryEnabled",
 		type = "toggle",
 		default = false,
 		label = "Auto Parry",
 		desc = "Blocks, parries and dodges enemy attacks for you.",
+		key = "ParryKey",
 	},
 	needsParry({
 		id = "ParryMode",
@@ -615,11 +621,19 @@ section("Fight", "Auto Parry", {
 
 section("Fight", "Insta Kill", {
 	{
+		id = "InstaKillKey",
+		type = "key",
+		default = Schema.NO_KEY,
+		label = "Insta Kill key",
+		desc = "Turns Insta Kill on and off.",
+	},
+	{
 		id = "InstaKillEnabled",
 		type = "toggle",
 		default = false,
 		label = "Insta Kill",
 		desc = "Finishes weakened enemies at once. Bosses need one hit first.",
+		key = "InstaKillKey",
 		risk = SERVER_RISK,
 	},
 	{
@@ -796,11 +810,19 @@ section("Travel", "Moving yourself", {
 
 section("See", "Quest arrow", {
 	{
+		id = "QuestArrowKey",
+		type = "key",
+		default = Schema.NO_KEY,
+		label = "Quest arrow key",
+		desc = "Turns Quest arrow on and off.",
+	},
+	{
 		id = "QuestArrowEnabled",
 		type = "toggle",
 		default = false,
 		label = "Quest arrow",
 		desc = "Shows the way to your objective.",
+		key = "QuestArrowKey",
 	},
 	{
 		id = "QuestTrackMode",
@@ -832,11 +854,19 @@ section("See", "Quest arrow", {
 
 section("See", "Labels through walls", {
 	{
+		id = "EspKey",
+		type = "key",
+		default = Schema.NO_KEY,
+		label = "Labels key",
+		desc = "Turns Labels on and off.",
+	},
+	{
 		id = "EspEnabled",
 		type = "toggle",
 		default = false,
 		label = "Labels through walls",
 		desc = "Shows characters and items behind walls.",
+		key = "EspKey",
 	},
 	{
 		id = "EspCategories",
@@ -974,6 +1004,41 @@ section("Setup", "Menu and performance", {
 		unit = " FPS",
 		label = "FPS limit",
 		desc = "The most frames per second. 0 means no limit.",
+	},
+})
+
+section("Setup", "This menu", {
+	{
+		id = "UiHideKey",
+		type = "key",
+		default = "RightShift",
+		label = "Show or hide menu",
+		desc = "Features keep running while it is hidden.",
+	},
+	{
+		id = "UiPauseKey",
+		type = "key",
+		default = Schema.NO_KEY,
+		label = "Pause or resume",
+		desc = "Presses the large button from anywhere.",
+	},
+	{
+		id = "UiScale",
+		type = "number",
+		default = 100,
+		min = 80,
+		max = 130,
+		step = 5,
+		unit = "%",
+		label = "Menu size",
+		desc = "Makes the whole menu smaller or larger.",
+	},
+	{
+		id = "UiReduceMotion",
+		type = "toggle",
+		default = false,
+		label = "No animations",
+		desc = "Colours change at once.",
 	},
 })
 
