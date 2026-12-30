@@ -152,28 +152,6 @@ local Config = {
     -- Counting continues from the old tweak count; add 1 to Tweaks for each tweak made to the hub.
     Version = { Tweaks = 890 },
     ReloadFile = "EggzyHub.lua", -- executor workspace file the hub reloads from after a teleport (see T3.findReloadLoader)
-    -- Owner webhooks. Each channel is its own Discord webhook URL; empty = that channel is off.
-    -- Exec: one message every time someone executes the script. Events / Errors: channels reserved for later data, nothing posts to them yet.
-    -- Anyone who can read this file can read these URLs, so treat them as public.
-    -- The two URLs below are stored scrambled (byte values shifted by a running key) so a text search of the file does not show them; they are decoded when read.
-    -- This hides them from casual reading only: anyone who hooks the executor's request function sees the URL when it is posted. To really protect a webhook, post to your own server and let that forward to Discord.
-    Webhooks = (function()
-        local SEED = 40961
-        local sealed = {
-        }
-        local function open(t)
-            local k, out = SEED, {}
-            for i = 1, #t do
-                k = (k * 75 + 74) % 65537
-                out[i] = string.char((t[i] - k) % 256)
-            end
-            return table.concat(out)
-        end
-        return setmetatable({
-            Events = "",
-            Errors = "",
-        }, { __index = function(_, key) local t = sealed[key] return t and open(t) or nil end })
-    end)(),
     PanicKey = Enum.KeyCode.End,
     ToggleKey = Enum.KeyCode.RightShift,
     BackupToggleKey = Enum.KeyCode.Insert,
@@ -939,159 +917,6 @@ do
     print("[EggzyAntiAFK] armed")
 end
 
--- ===================== DISCORD INVITE (first 3 runs) =====================
--- On each of the first 3 runs on a machine (counted in KyubiHub_dc.txt) the hub asks the local Discord client to open the server invite.
--- Runs started by the hub's own auto-reload (server hops) are not counted and do not invite.
--- Opening is done through Discord's local RPC port (127.0.0.1:6463-6472): it reaches whatever Discord app/browser handler is running on the machine.
--- If that fails, the link is copied to the clipboard and printed.
-Config.Discord = {
-    Code = "r6A3svnNry",
-    Link = "https://discord.gg/r6A3svnNry",
-    MaxInvites = 3,
-    CountFile = "EggzyHub_dc.txt",
-    Ports = { 6463, 6464, 6465, 6466, 6467, 6468, 6469, 6470, 6471, 6472 },
-}
-task.spawn(function()
-    local D = Config.Discord
-    local genv = {}
-    pcall(function() genv = getgenv() end)
-    local jobId = tostring(game.JobId)
-    -- Only the flag that the reload payload ties to this server's JobId marks an auto-reload.
-    local reloadFlag
-    if genv.KyubiPayloadJob == jobId then reloadFlag = "EggzyPayloadJob" end
-    if reloadFlag then
-        print("[EggzyDiscord] skipped: auto-reload run (" .. reloadFlag .. " is set)")
-        return
-    end
-    if not (isfile and readfile and writefile) then
-        print("[EggzyDiscord] executor has no file functions, cannot count runs: no invite")
-        return
-    end
-    local count = 0
-    if isfile(D.CountFile) then
-        local okR, txt = pcall(readfile, D.CountFile)
-        count = okR and tonumber(txt) or 0
-        if not count or count ~= count or count < 0 then count = 0 end
-    end
-    if count >= D.MaxInvites then
-        print(string.format("[EggzyDiscord] skipped: %d of %d invites already used (set %s to 0 to test again)", count, D.MaxInvites, D.CountFile))
-        return
-    end
-    if not pcall(writefile, D.CountFile, tostring(count + 1)) then
-        print("[EggzyDiscord] could not save the run count: no invite")
-        return
-    end
-    print(string.format("[EggzyDiscord] invite %d of %d", count + 1, D.MaxInvites))
-
-    local opened = false
-    local req = request or http_request or (syn and syn.request) or (http and http.request)
-    if req then
-        local HttpService = game:GetService("HttpService")
-        for _, port in ipairs(D.Ports) do
-            local okB, body = pcall(function()
-                return HttpService:JSONEncode({
-                    cmd = "INVITE_BROWSER",
-                    args = { code = D.Code },
-                    nonce = HttpService:GenerateGUID(false),
-                })
-            end)
-            if not okB then break end
-            local okQ, res = pcall(req, {
-                Url = "http://127.0.0.1:" .. port .. "/rpc?v=1",
-                Method = "POST",
-                Headers = { ["Content-Type"] = "application/json", ["Origin"] = "https://discord.com" },
-                Body = body,
-            })
-            if okQ and type(res) == "table" and (res.StatusCode == 200 or res.Success == true) then
-                opened = true
-                print("[EggzyDiscord] invite request accepted on port " .. port)
-                break
-            end
-        end
-    end
-    -- No executor call is known to launch a browser, and the RPC route needs the Discord app running, so the invite is also shown as an in-game popup
-    -- (selectable link + Copy button) and copied to the clipboard on every invite run, whether or not the RPC request was accepted.
-    local clip = setclipboard or toclipboard or (syn and syn.write_clipboard)
-    local copied = clip ~= nil and pcall(clip, D.Link)
-    print("[EggzyDiscord] " .. (opened and "RPC accepted" or "RPC not accepted") .. "; link: " .. D.Link .. (copied and " (copied to clipboard)" or ""))
-    local okUi, errUi = pcall(function()
-        local sg = Instance.new("ScreenGui")
-        sg.Name = "EggzyDiscordInvite"
-        sg.ResetOnSpawn = false
-        sg.DisplayOrder = 1000
-        sg.Parent = guiParent()
-
-        local frame = Instance.new("Frame")
-        frame.Size = UDim2.new(0, 340, 0, 150)
-        frame.AnchorPoint = Vector2.new(0.5, 0.5)
-        frame.Position = UDim2.new(0.5, 0, 0.5, 0)
-        frame.BackgroundColor3 = Theme.Card
-        frame.BorderSizePixel = 0
-        frame.Parent = sg
-        Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-        local stroke = Instance.new("UIStroke", frame)
-        stroke.Color = Theme.Accent
-        stroke.Thickness = 1
-
-        local title = Instance.new("TextLabel")
-        title.Size = UDim2.new(1, -20, 0, 26)
-        title.Position = UDim2.new(0, 10, 0, 10)
-        title.BackgroundTransparency = 1
-        title.Font = Enum.Font.GothamBold
-        title.TextSize = 15
-        title.TextXAlignment = Enum.TextXAlignment.Left
-        title.TextColor3 = Theme.Accent
-        title.Text = "Join the Eggzy Hub Discord"
-        title.Parent = frame
-
-        local linkBox = Instance.new("TextBox")
-        linkBox.Size = UDim2.new(1, -20, 0, 30)
-        linkBox.Position = UDim2.new(0, 10, 0, 44)
-        linkBox.BackgroundColor3 = Theme.Surface
-        linkBox.BorderSizePixel = 0
-        linkBox.Font = Enum.Font.Gotham
-        linkBox.TextSize = 13
-        linkBox.TextColor3 = Theme.Text
-        linkBox.ClearTextOnFocus = false
-        linkBox.TextEditable = false
-        linkBox.Text = D.Link
-        linkBox.Parent = frame
-        Instance.new("UICorner", linkBox).CornerRadius = UDim.new(0, 6)
-
-        local function makeButton(text, x, w, color, textColor)
-            local b = Instance.new("TextButton")
-            b.Size = UDim2.new(0, w, 0, 32)
-            b.Position = UDim2.new(0, x, 0, 96)
-            b.BackgroundColor3 = color
-            b.BorderSizePixel = 0
-            b.AutoButtonColor = true
-            b.Font = Enum.Font.GothamBold
-            b.TextSize = 13
-            b.TextColor3 = textColor
-            b.Text = text
-            b.Parent = frame
-            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-            return b
-        end
-        local copyBtn = makeButton("Copy link", 10, 200, Theme.Accent, Color3.fromRGB(20, 16, 0))
-        local closeBtn = makeButton("Close", 220, 110, Theme.Off, Theme.Text)
-
-        copyBtn.MouseButton1Click:Connect(function()
-            local c = setclipboard or toclipboard or (syn and syn.write_clipboard)
-            local okC = c ~= nil and pcall(c, D.Link)
-            copyBtn.Text = okC and "Copied!" or "Select the link and copy it"
-        end)
-        closeBtn.MouseButton1Click:Connect(function() sg:Destroy() end)
-
-        task.spawn(function()
-            local t0 = os.clock()
-            while Alive and sg.Parent and os.clock() - t0 < 90 do task.wait(0.5) end
-            pcall(function() sg:Destroy() end)
-        end)
-    end)
-    if not okUi then print("[EggzyDiscord] popup failed: " .. tostring(errUi)) end
-end)
-
 -- Hub-wide functions and state live in one table, which keeps the main chunk under Luau's local limit.
 local T3 = {}
 
@@ -1478,18 +1303,6 @@ local currentPage = nil
 local navButtons = {}
 
 main.Visible = true
-do -- first run: no saved language yet, so the hub window stays hidden until the picker (built by the language module at the end of the script) has been answered
-    local okF, raw = pcall(function() if isfile and readfile and isfile("EggzyHub_Language.txt") then return readfile("EggzyHub_Language.txt") end end)
-    local saved = okF and raw and tostring(raw):match("[%w%-]+") or nil
-    local genv = {}
-    pcall(function() genv = getgenv() end)
-    local jid = tostring(game.JobId)
-    local autoRun = genv.KyubiPayloadJob == jid
-    if not saved and not autoRun then
-        T3.langHold = { active = true, desired = { [gui] = gui.Enabled } }
-        gui.Enabled = false
-    end
-end
 
 local function setPage(name)
     if currentPage == name then return end
@@ -3088,7 +2901,6 @@ do local g = getgenv and getgenv() if g and g.KyubiStopAt == "settings" then war
     createToggle(bodyApp, "Show User", 3, function() return S.showUser end, function(v) setShowUser(v); writeShowUserPref(v) end)
     createToggle(bodyApp, "Show FPS", 4, function() return S.showFps end, setShowFps)
     createToggle(bodyApp, "Show Ping", 5, function() return S.showPing end, setShowPing)
-    createButtonRow(bodyApp, "Language", 6, function() if T3.langOpen then T3.langOpen() else notify("Language", "Not loaded yet") end end)
 
     -- Theme: recolours the open window by swapping every colour that equals an old Theme colour for the new one (colours that were tweened or set by a game page may stay).
     do
@@ -4494,10 +4306,6 @@ local S = {
 		permaProtect = false,   -- OFF by default: emergency Sky-Evade + hop only for non-infinite Perma-life slots when opted in
 		antiAfk      = false,
 	},
-	webhook = {
-		enabled = false,
-		url     = "",
-	},
 	esp = {
 		enabled      = false,
 		maxDistance  = 650,
@@ -4722,42 +4530,22 @@ function ClientCtx.applyPerf()
 	end)
 end
 
-local lastWebhookAt = 0
-function ClientCtx.sendWebhook(title, description, colorInt)
-	if not S.webhook.enabled then return false end
-	local url = tostring(S.webhook.url or ""):gsub("^%s+", ""):gsub("%s+$", "")
-	if url == "" or not url:find("^https://discord", 1, false) then return false end
-	local reqFn = (type(request) == "function" and request)
-		or (type(http_request) == "function" and http_request)
-		or (syn and type(syn.request) == "function" and syn.request)
-		or (fluxus and type(fluxus.request) == "function" and fluxus.request)
-	if type(reqFn) ~= "function" then return false end
-	local now = os.clock()
-	if now - lastWebhookAt < 2.2 then return false end
-	lastWebhookAt = now
-
-	task.spawn(function()
-		pcall(function()
-			local payload = HttpService:JSONEncode({
-				username = "Fluffy · Calamity",
-				embeds = {
-					{
-						title = tostring(title or "Calamity Update"),
-						description = tostring(description or ""),
-						color = tonumber(colorInt) or 0xE8C882,
-						footer = { text = ("Fluffy v%s · %s"):format(tostring(ClientCtx.Version), os.date("%H:%M:%S")) },
-					},
-				},
-			})
-			reqFn({
-				Url = url,
-				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = payload,
-			})
-		end)
+-- Local event log: the last 200 events in memory, and one line each in a workspace file. Nothing leaves the machine.
+local EVENT_LOG_FILE = "KyubiCalamity_events.log"
+ClientCtx.events = {}
+function ClientCtx.logEvent(title, description)
+	local entry = { at = os.time(), title = tostring(title), text = tostring(description or "") }
+	local events = ClientCtx.events
+	events[#events + 1] = entry
+	if #events > 200 then table.remove(events, 1) end
+	if type(appendfile) ~= "function" then return end
+	local line = ("%s  %s: %s\n"):format(os.date("%Y-%m-%d %H:%M:%S", entry.at), entry.title, entry.text)
+	task.spawn(pcall, function()
+		if type(isfile) == "function" and type(writefile) == "function" and not isfile(EVENT_LOG_FILE) then
+			writefile(EVENT_LOG_FILE, "")
+		end
+		appendfile(EVENT_LOG_FILE, line)
 	end)
-	return true
 end
 
 local autoReexecQueued = false
@@ -12359,7 +12147,7 @@ do (function()
 				if ClientCtx.Automation and type(ClientCtx.Automation.onStaffPause) == "function" then
 					ClientCtx.Automation.onStaffPause()
 				end
-				ClientCtx.sendWebhook("Staff Alert", "Moderator joined: " .. joinedList .. " (paused).", 0xE26856)
+				ClientCtx.logEvent("Staff Alert", "Moderator joined: " .. joinedList .. " (paused).")
 				ClientCtx.notify("Mod Protection", "Moderator in server (" .. joinedList .. "), paused.", 6)
 			end
 		elseif action == "Hop" then
@@ -12371,7 +12159,7 @@ do (function()
 			if ClientCtx.Automation and type(ClientCtx.Automation.onStaffPause) == "function" then
 				ClientCtx.Automation.onStaffPause()
 			end
-			ClientCtx.sendWebhook("Staff Hop", "Moderator joined: " .. joinedList .. " (switching server).", 0xE26856)
+			ClientCtx.logEvent("Staff Hop", "Moderator joined: " .. joinedList .. " (switching server).")
 			ClientCtx.notify("Mod Protection", "Moderator detected (" .. joinedList .. "), switching server.", 6)
 			Guards.serverHop()
 		else
@@ -14327,7 +14115,7 @@ do (function()
 					softLandUntil = now + 0.5
 				elseif not inCombatNow then
 					Movement.permaEvading = false
-					ClientCtx.sendWebhook("Perma-Slot Saved", "Combat cleared during evade, switching server.", 0xE8C882)
+					ClientCtx.logEvent("Slot protected", "Combat cleared during evade, switching server.")
 					ClientCtx.notify("Slot Protected", "Out of combat, switching server.", 5)
 					Guards.serverHop()
 					return
@@ -14360,7 +14148,7 @@ do (function()
 				if nearThreat then
 					if Movement.tweenActive then Movement.stopTween("Emergency Slot Save") end
 					if not inCombatNow then
-						ClientCtx.sendWebhook("Perma-Slot Saved", ("Critical HP (%d%%), switching server."):format(math.floor(hpRatio * 100)), 0xE26856)
+						ClientCtx.logEvent("Slot protected", ("Critical HP (%d%%), switching server."):format(math.floor(hpRatio * 100)))
 						ClientCtx.notify("Slot Protected", "Critical HP, switching server.", 5)
 						Guards.serverHop()
 						return
@@ -16098,7 +15886,7 @@ do (function()
 	-- PROGRESSION & BOSS ROOM / CHALLENGE / MISSION EVENT LISTENERS
 	-- ========================================================================
 	do
-		-- Level & Grade Up Discord Webhook Alerts
+		-- Level and grade changes go to the local event log
 		local prevLevel = tonumber(LocalPlayer:GetAttribute("Level")) or 1
 		local prevGrade = tostring(LocalPlayer:GetAttribute("Grade") or "")
 
@@ -16108,9 +15896,9 @@ do (function()
 			if lv > prevLevel then
 				prevLevel = lv
 				cappedAtStatCap = -1
-				ClientCtx.sendWebhook("Level Up!", ("Reached **Level %d** (`InvestmentPoints: %d`)."):format(
+				ClientCtx.logEvent("Level up", ("Reached level %d (%d points to spend)"):format(
 					lv, tonumber(LocalPlayer:GetAttribute("InvestmentPoints")) or 0
-				), 0xE8C882)
+				))
 			end
 		end))
 
@@ -16120,7 +15908,7 @@ do (function()
 			if gr ~= "" and gr ~= prevGrade then
 				prevGrade = gr
 				cappedAtStatCap = -1
-				ClientCtx.sendWebhook("Grade Promoted!", ("Promoted to **%s**!"):format(gr), 0xA4D2B0)
+				ClientCtx.logEvent("Grade promoted", ("Promoted to %s"):format(gr))
 			end
 		end))
 
@@ -16208,7 +15996,7 @@ do (function()
 				lastMissionDoneAt = os.clock()
 				postKillLootUntil = math.max(postKillLootUntil, os.clock() + AC_LIMITS.automation.postKillLootHoldSec)
 				local title = (type(payload) == "table" and tostring(payload.Title or payload.Name or "Job Completed")) or "Job Completed"
-				ClientCtx.sendWebhook("Job Completed", ("Finished **%s** (Session total: %d)."):format(title, Automation.stats.missions), 0xA4D2B0)
+				ClientCtx.logEvent("Job completed", ("Finished %s (Session total: %d)."):format(title, Automation.stats.missions))
 			end))
 		end
 
@@ -16236,7 +16024,7 @@ do (function()
 				Automation.stats.kills = Automation.stats.kills + 1
 				postKillLootUntil = math.max(postKillLootUntil, os.clock() + AC_LIMITS.automation.postKillLootHoldSec)
 				if type(info) == "table" and (info.Boss or info.Kind == "Boss") then
-					ClientCtx.sendWebhook("Boss Exorcised", ("Defeated **%s**!"):format(tostring(info.Name or info.Boss or "Boss")), 0xE26856)
+					ClientCtx.logEvent("Boss exorcised", ("Defeated %s"):format(tostring(info.Name or info.Boss or "Boss")))
 				end
 			end))
 		end
@@ -21523,85 +21311,6 @@ do (function()
 end)() end
 
 -- ============================================================================
--- FLUFFY (CALAMITY) — 09 BRAND LOGO ASSET LOADER
--- ============================================================================
-do
-	local branding = {
-		asset = "assets/fluffy-logo-ui.png",
-		url   = "https://raw.githubusercontent.com/bevankeren/eldforge/refs/heads/main/assets/fluffy-logo-ui.png",
-		cache = "ClientBrandLogo-a15c144f340e.png",
-		bytes = 49117,
-		state = "UNRESOLVED",
-	}
-	ClientCtx.Branding = branding
-
-	-- House accent (Dusty Rose), mirrored so HUD chrome can match the palette
-	ClientCtx.AccentHex = "E8799B"
-
-	local function validLogo(data)
-		return type(data) == "string" and #data == branding.bytes
-			and data:sub(1, 8) == "\137PNG\r\n\26\n"
-	end
-
-	function ClientCtx.resolveBrandLogo(allowNetwork)
-		if true then return nil end -- the Kyubi hub has its own look; this used to download the original logo
-		if branding.image then return branding.image end
-		local register = getcustomasset or getsynasset
-		if type(register) ~= "function" then
-			branding.state = "UNSUPPORTED_CUSTOM_ASSETS"
-			return nil
-		end
-		local function loadFile(path)
-			if type(isfile) == "function" then
-				local ok, exists = pcall(isfile, path)
-				if not ok or not exists then return nil end
-			elseif type(readfile) ~= "function" then
-				return nil
-			end
-			if type(readfile) == "function" then
-				local okR, data = pcall(readfile, path)
-				if not okR or not validLogo(data) then return nil end
-			end
-			local pub = path
-			if path ~= branding.cache and type(readfile) == "function" and type(writefile) == "function" then
-				local copied = pcall(function() writefile(branding.cache, readfile(path)) end)
-				if copied then pub = branding.cache end
-			end
-			local okReg, img = pcall(register, pub)
-			if okReg and type(img) == "string" and img ~= "" then
-				branding.image, branding.state = img, "REGISTERED"
-				return img
-			end
-			return nil
-		end
-
-		for _, path in ipairs({ branding.cache, branding.asset, "calamity/" .. branding.asset, "shinobiorigins/" .. branding.asset, "linkstart/" .. branding.asset, "eldforge/" .. branding.asset }) do
-			local img = loadFile(path)
-			if img then return img end
-		end
-		if allowNetwork == false or type(writefile) ~= "function" then return nil end
-		local okNet, data = pcall(function() return game:HttpGet(branding.url) end)
-		if okNet and validLogo(data) then
-			pcall(writefile, branding.cache, data)
-			return loadFile(branding.cache)
-		end
-		return nil
-	end
-
-	function ClientCtx.styleBrandLogoImages(img)
-		if not img or not ClientCtx.Library or not ClientCtx.Library.ScreenGui then return end
-		pcall(function()
-			for _, desc in ipairs(ClientCtx.Library.ScreenGui:GetDescendants()) do
-				if desc:IsA("ImageLabel") and desc.Image == img then
-					desc.ScaleType = Enum.ScaleType.Fit
-				end
-			end
-		end)
-	end
-end
-
-
--- ============================================================================
 -- FLUFFY (CALAMITY) — 11 HUMANIZED MINIMALIST UI BUILDER (5 TABS, ZERO BLOAT)
 -- ============================================================================
 do (function()
@@ -21651,12 +21360,9 @@ do (function()
 		end))
 
 		local versionBadge = "v" .. tostring(S.version)
-		local brandLogo    = type(ClientCtx.resolveBrandLogo) == "function" and ClientCtx.resolveBrandLogo(false) or nil
 
 		local Window = Library:CreateWindow({
 			Title                  = "Fluffy",
-			Icon                   = brandLogo,
-			IconSize               = UDim2.fromOffset(22, 22),
 			Version                = "Calamity",
 			TabLayout              = "Side",
 			SideTabsWidth          = 172,
@@ -21677,7 +21383,7 @@ do (function()
 			Center                 = true,
 			AutoShow               = true,
 			CornerRadius           = 10,
-			ToggleButtonIcon       = brandLogo or "shield",
+			ToggleButtonIcon       = "shield",
 			Resizable              = true,
 			NotifySide             = "Right",
 			ToggleKeybind          = Enum.KeyCode.RightShift,
@@ -21691,17 +21397,6 @@ do (function()
 			},
 		})
 		ClientCtx.Window = Window
-
-		if type(ClientCtx.styleBrandLogoImages) == "function" then
-			if brandLogo then
-				ClientCtx.styleBrandLogoImages(brandLogo)
-			elseif type(ClientCtx.resolveBrandLogo) == "function" then
-				task.spawn(function()
-					local fetched = ClientCtx.resolveBrandLogo(true)
-					if fetched and isAliveEpoch() then ClientCtx.styleBrandLogoImages(fetched) end
-				end)
-			end
-		end
 
 		if Library.ScreenGui then
 			pcall(function() Library.ScreenGui:SetAttribute("FluffyOwner", "Calamity") end)
@@ -22891,43 +22586,6 @@ do (function()
 				Func = function() Guards.serverHop() end,
 			})
 
-			gbSafe:AddDivider("Discord Alerts")
-
-			gbSafe:AddToggle("WebhookEnabled", {
-				Text    = "Discord Alerts",
-				Default = S.webhook.enabled,
-				Tooltip = "Sends Discord updates on level ups, grade promotions, boss kills, job completions, and emergency saves.",
-				Callback = function(v) S.webhook.enabled = v end,
-			})
-
-			gbSafe:AddInput("WebhookUrl", {
-				Text        = "Discord Webhook URL",
-				Default     = S.webhook.url,
-				Placeholder = "https://discord.com/api/webhooks/...",
-				Finished    = false,
-				AllowEmpty  = true,
-				Tooltip     = "Paste your Discord channel webhook link.",
-				Callback    = function(v)
-					S.webhook.url = tostring(v or "")
-				end,
-			})
-
-			gbSafe:AddButton({
-				Text    = "Send Test Alert",
-				Tooltip = "Sends a quick test message to your Discord webhook.",
-				Func    = function()
-					local prevEn = S.webhook.enabled
-					S.webhook.enabled = true
-					local okSend = ClientCtx.sendWebhook("Webhook Connected", "Fluffy Calamity alerts are active for this session.", 0xA4D2B0)
-					S.webhook.enabled = prevEn
-					if okSend then
-						notify("Alert Sent", "Check your Discord channel for the test alert.", 3)
-					else
-						notify("Check Webhook URL", "Paste a valid https://discord.com/api/webhooks/... link first.", 3.5)
-					end
-				end,
-			})
-
 			gbSafe:AddDivider("Server Status")
 			ui.lblStaffStatus = gbSafe:AddLabel("Mod Protection: Clear", true)
 
@@ -23394,713 +23052,3 @@ T3.unloadHub = function(reason)
 end
 closeBtn.MouseButton1Click:Connect(T3.unloadHub)
 pcall(function() getgenv().KyubiHubUnload = T3.unloadHub; getgenv().KyubiHubJobId = game.JobId end)
-
--- ----- Owner webhooks: post to a named channel from Config.Webhooks; the first use is the execution notice -----
-do
-    local HttpService = game:GetService("HttpService")
-    local prefixes = { "https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/", "https://ptb.discord.com/api/webhooks/", "https://canary.discord.com/api/webhooks/" }
-
-    -- returns true, or false plus a reason (the URL itself is never printed)
-    function T3.hookSend(channel, payload)
-        if channel == "Exec" then
-            -- the Kyubi bot posts this one: the hub only reports to the Kyubi server, no webhook URL is involved
-            local reqE = request or http_request or (syn and syn.request) or (http and http.request)
-            if not reqE then return false, "this executor has no request function" end
-            local fields = {}
-            local embed = type(payload) == "table" and type(payload.embeds) == "table" and payload.embeds[1] or nil
-            for _, fld in ipairs(embed and embed.fields or {}) do fields[#fields + 1] = { name = fld.name, value = fld.value, inline = fld.inline } end
-            local okEncE, bodyE = pcall(function() return HttpService:JSONEncode({ u = tostring(LocalPlayer.UserId), k = (getgenv and getgenv().KyubiKeyUsed) and tostring(getgenv().KyubiKeyUsed) or nil, fields = fields }) end)
-            if not okEncE then return false, "could not encode the message" end
-            local okE, resE = pcall(reqE, { Url = "https://eggzy-keys.eggzyhuboffical.workers.dev/api/exec", Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = bodyE })
-            if not okE then return false, "request failed: " .. tostring(resE) end
-            local codeE = type(resE) == "table" and tonumber(resE.StatusCode) or nil
-            if codeE and codeE >= 200 and codeE < 300 then return true end
-            return false, "Kyubi server answered " .. tostring(codeE or "nothing readable")
-        end
-        local url = tostring(Config.Webhooks[channel] or ""):gsub("%s", "")
-        if url == "" then return false, "channel " .. tostring(channel) .. " has no URL" end
-        local low, okUrl = url:lower(), false
-        for _, pre in ipairs(prefixes) do
-            if low:sub(1, #pre) == pre then okUrl = true end
-        end
-        if not okUrl then return false, "not a Discord webhook URL" end
-        local req = request or http_request or (syn and syn.request) or (http and http.request)
-        if not req then return false, "this executor has no request function" end
-        payload.allowed_mentions = { parse = {} }
-        local okEnc, body = pcall(function() return HttpService:JSONEncode(payload) end)
-        if not okEnc then return false, "could not encode the message" end
-        local ok, res = pcall(req, { Url = url, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = body })
-        if not ok then return false, "request failed: " .. tostring(res) end
-        local code = type(res) == "table" and tonumber(res.StatusCode) or nil
-        if code and code >= 200 and code < 300 then return true end
-        return false, "Discord answered " .. tostring(code or "nothing readable")
-    end
-
-    -- US Eastern time from a UTC epoch: EDT (UTC-4) from the second Sunday of March 02:00 local to the first Sunday of November 02:00 local, otherwise EST (UTC-5).
-    -- Pure integer math (no os.time), so the executor's own timezone does not matter. Returns "YYYY-MM-DD hh:mm:ss AM EST|EDT".
-    function T3.easternStamp(utc)
-        local function daysFromCivil(y, m, d)
-            y = m <= 2 and y - 1 or y
-            local era = math.floor(y / 400)
-            local yoe = y - era * 400
-            local doy = math.floor((153 * (m + (m > 2 and -3 or 9)) + 2) / 5) + d - 1
-            local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
-            return era * 146097 + doe - 719468
-        end
-        local function nthSunday(y, m, n)
-            local weekdayOfFirst = (daysFromCivil(y, m, 1) + 4) % 7 -- 0 = Sunday (1970-01-01 was a Thursday)
-            return 1 + (7 - weekdayOfFirst) % 7 + (n - 1) * 7
-        end
-        local year = tonumber(os.date("!%Y", utc))
-        local dstStart = daysFromCivil(year, 3, nthSunday(year, 3, 2)) * 86400 + 7 * 3600  -- 02:00 EST = 07:00 UTC
-        local dstEnd = daysFromCivil(year, 11, nthSunday(year, 11, 1)) * 86400 + 6 * 3600  -- 02:00 EDT = 06:00 UTC
-        local isDst = utc >= dstStart and utc < dstEnd
-        local offset = isDst and -4 * 3600 or -5 * 3600
-        return os.date("!%Y-%m-%d %I:%M:%S %p", utc + offset) .. (isDst and " EDT" or " EST")
-    end
-
-    -- executor name from the executor itself; "unknown" when it does not say
-    function T3.executorName()
-        local fn = identifyexecutor or getexecutorname
-        if type(fn) ~= "function" then return "unknown (no identifyexecutor)" end
-        local ok, name, version = pcall(fn)
-        if not ok or name == nil then return "unknown" end
-        return tostring(name) .. ((version ~= nil and tostring(version) ~= "") and (" " .. tostring(version)) or "")
-    end
-
-    -- Translates text to English through the executor's request function, trying Google's public endpoint (two hosts), then MyMemory.
-    -- Returns english, detectedLanguage, reason. english is the original text when it is already English or when every lookup failed (then reason says why).
-    local function httpGet(url)
-        local req = request or http_request or (syn and syn.request) or (http and http.request)
-        if not req then return nil, "no request function" end
-        local okR, res = pcall(req, { Url = url, Method = "GET" })
-        if not okR then return nil, "request error: " .. tostring(res):sub(1, 80) end
-        if type(res) ~= "table" then return nil, "no response" end
-        local code = tonumber(res.StatusCode or res.status_code or res.Status)
-        local body = res.Body or res.body
-        if (code and code ~= 200) or (not code and res.Success == false) then return nil, "HTTP " .. tostring(code or "?") end
-        if type(body) ~= "string" or body == "" then return nil, "empty body" end
-        return body
-    end
-    function T3.toEnglish(text)
-        text = tostring(text or "")
-        if text == "" then return text, "en" end
-        local okE, q = pcall(function() return HttpService:UrlEncode(text) end)
-        if not okE then return text, nil, "could not encode" end
-        local lastWhy = "no lookup tried"
-        for _, host in ipairs({ "translate.googleapis.com", "clients5.google.com" }) do
-            local body, why = httpGet("https://" .. host .. "/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=" .. q)
-            if body then
-                local okD, data = pcall(function() return HttpService:JSONDecode(body) end)
-                if okD and type(data) == "table" and type(data[1]) == "table" then
-                    local parts = {}
-                    for _, seg in ipairs(data[1]) do
-                        if type(seg) == "table" and type(seg[1]) == "string" then parts[#parts + 1] = seg[1] end
-                    end
-                    local lang = type(data[3]) == "string" and data[3] or nil
-                    if lang == "en" or #parts == 0 then return text, lang end
-                    return table.concat(parts), lang
-                end
-                lastWhy = host .. ": unreadable answer"
-            else
-                lastWhy = host .. ": " .. tostring(why)
-            end
-        end
-        local body, why = httpGet("https://api.mymemory.translated.net/get?langpair=Autodetect%7Cen&q=" .. q)
-        if body then
-            local okD, data = pcall(function() return HttpService:JSONDecode(body) end)
-            local t = okD and type(data) == "table" and type(data.responseData) == "table" and data.responseData.translatedText
-            if type(t) == "string" and t ~= "" and not t:find("MYMEMORY WARNING", 1, true) then return t, nil end
-            lastWhy = lastWhy .. "; mymemory: unreadable answer"
-        else
-            lastWhy = lastWhy .. "; mymemory: " .. tostring(why)
-        end
-        return text, nil, lastWhy
-    end
-
-    task.spawn(function()
-        -- auto-reload runs after a teleport are not a new execution, so they do not post (same flags the invite popup checks)
-        local genv = {}
-        pcall(function() genv = getgenv() end)
-        local jobId = tostring(game.JobId)
-        if genv.KyubiPayloadJob == jobId then
-            print("[EggzyWebhook] skipped: auto-reload run")
-            return
-        end
-        -- the game's real name from Roblox (4 s at most); the hub's own detected game key is the fallback
-        local placeName
-        local done = false
-        task.spawn(function()
-            local okN, info = pcall(function() return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId) end)
-            if okN and type(info) == "table" and type(info.Name) == "string" then placeName = info.Name end
-            done = true
-        end)
-        local t0 = os.clock()
-        while not done and os.clock() - t0 < 4 do task.wait(0.05) end
-        -- every name in the notice is sent in English: the Roblox place name is translated (4 s at most), the hub's own game name is already English
-        local hubNames = { calamity = "Calamity" }
-        local hubName = hubNames[Config.Game]
-        local englishName, srcLang, whyNot = placeName, nil, nil
-        if placeName then
-            local tDone = false
-            task.spawn(function()
-                -- a trailing bracket tag like "[252]" is kept as is; only the words before it are translated
-                local words, tag = placeName:match("^(.-)%s*(%b[])%s*$")
-                if not words or words == "" then words, tag = placeName, nil end
-                local okT, en, lang, why = pcall(T3.toEnglish, words)
-                if okT then
-                    englishName, srcLang, whyNot = en .. (tag and (" " .. tag) or ""), lang, why
-                else
-                    whyNot = tostring(en):sub(1, 80)
-                end
-                tDone = true
-            end)
-            local t1 = os.clock()
-            while not tDone and os.clock() - t1 < 6 do task.wait(0.05) end
-            if not tDone then whyNot = "timed out" end
-        end
-        local gameText
-        if placeName then
-            -- a game the hub has its own pages for always has its fixed English name, even when the lookup failed
-            if hubName and englishName == placeName and whyNot then englishName = hubName end
-            gameText = string.format("%s (PlaceId %s)", englishName, tostring(game.PlaceId))
-            if englishName ~= placeName then
-                gameText = gameText .. "\nOriginal: " .. placeName .. (srcLang and (" [" .. srcLang .. "]") or "")
-            elseif whyNot then
-                gameText = gameText .. "\n(translation failed: " .. whyNot .. ")"
-            end
-        else
-            gameText = string.format("hub detected: %s (PlaceId %s)", tostring(hubName or Config.Game), tostring(game.PlaceId))
-        end
-        local now = os.time()
-        local ok, why = T3.hookSend("Exec", {
-            embeds = { {
-                title = "Eggzy Hub executed",
-                color = 0xE8A100,
-                fields = {
-                    { name = "Executor", value = T3.executorName(), inline = true },
-                    { name = "Username", value = LocalPlayer.Name, inline = true },
-                    { name = "Display name", value = LocalPlayer.DisplayName, inline = true },
-                    { name = "Game", value = gameText, inline = false },
-                    { name = "Hub game", value = tostring(hubName or "not a built-in game (" .. tostring(Config.Game) .. ")"), inline = true },
-                    { name = "Executed at", value = string.format("<t:%d:F> (<t:%d:R>)\n%s", now, now, T3.easternStamp(now)), inline = false },
-                },
-                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ", now),
-            } },
-        })
-        print("[EggzyWebhook] exec notice: " .. (ok and "sent" or ("not sent, " .. tostring(why))))
-    end)
-end
-
--- ----- Live player count: the Kyubi bot shows it in Discord. Each copy tells the Kyubi server it is online every 10 s and once more when it unloads; the server counts and the bot edits the message -----
-do
-    local HttpService = game:GetService("HttpService")
-    local PERIOD = 10
-    task.spawn(function()
-        local req = request or http_request or (syn and syn.request) or (http and http.request)
-        if not req then print("[KyubiCount] off: this executor has no request function") return end
-        local PING_URL = "https://eggzy-keys.eggzyhuboffical.workers.dev/api/ping"
-        local me, lastNote = tostring(LocalPlayer.UserId), nil
-        local function note(text)
-            if text ~= lastNote then lastNote = text print("[KyubiCount] " .. text) end
-        end
-        local function ping(leave)
-            local okEnc, body = pcall(function() return HttpService:JSONEncode({ u = me, g = Config.Game, k = (getgenv and getgenv().KyubiKeyUsed) and tostring(getgenv().KyubiKeyUsed) or nil, leave = leave or nil }) end)
-            if not okEnc then return nil end
-            local okP, resP = pcall(req, { Url = PING_URL, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = body })
-            if not (okP and type(resP) == "table" and tonumber(resP.StatusCode) == 200) then return nil end
-            local okDec, dec = pcall(function() return HttpService:JSONDecode(resP.Body or "") end)
-            return okDec and type(dec) == "table" and dec.ok and dec or nil
-        end
-        while Alive do
-            local info = ping(false)
-            if info then note("online, " .. tostring(info.count) .. " player(s) counted") else note("count server not reachable, trying again later") end
-            task.wait(PERIOD + math.random())
-        end
-        ping(true)
-    end)
-end
-
-do local g = getgenv and getgenv() if g and g.KyubiStopAt == "language" then warn("[EggzyStop] stopped before: language") do return end end end
--- ===================== LANGUAGE (first-run picker + whole-script translation) =====================
--- First run (no KyubiHub_Language.txt in the workspace): a window lists the languages; the choice is saved and every text of the hub (and of the embedded
--- Throw Food / Snipe windows) is translated into it. Settings > Appearance > Language reopens the picker. English = no translation.
--- How: each TextLabel / TextButton / TextBox placeholder under the hub's ScreenGuis is hooked; its original English text is sent in batches to Google's public translate
--- endpoint through the executor's request function (no key), the answer is cached in KyubiHub_lang_<code>.json so each text is looked up once, and numbers and
--- game/brand words are masked as [n] tokens so they survive. NOT VERIFIED in game: needs an executor whose request() can reach translate.googleapis.com.
--- Not translated: Roblox notifications and chat text sent by the hub, the player's own names, text the hub never shows in a label.
-;(function()
-    local HttpService = game:GetService("HttpService")
-    local StarterGui = game:GetService("StarterGui")
-    local LANG_FILE = "EggzyHub_Language.txt"
-    local LANGS = {
-        { "en", "English" }, { "es", "Español" }, { "pt", "Português" }, { "fr", "Français" }, { "de", "Deutsch" }, { "it", "Italiano" },
-        { "nl", "Nederlands" }, { "pl", "Polski" }, { "tr", "Türkçe" }, { "ru", "Русский" }, { "uk", "Українська" }, { "ar", "العربية" },
-        { "hi", "हिन्दी" }, { "id", "Bahasa Indonesia" }, { "ms", "Bahasa Melayu" }, { "vi", "Tiếng Việt" }, { "th", "ไทย" }, { "ja", "日本語" },
-        { "ko", "한국어" }, { "zh-CN", "简体中文" }, { "zh-TW", "繁體中文" }, { "tl", "Filipino" }, { "cs", "Čeština" }, { "ro", "Română" },
-        { "sv", "Svenska" }, { "hu", "Magyar" }, { "el", "Ελληνικά" },
-    }
-    local VALID = {}
-    for _, l in ipairs(LANGS) do VALID[l[1] ] = l[2] end
-    -- words that stay as they are in every language (brand and game terms the hub uses)
-    local PROTECT = { "Eggzy", "Shindo", "Rell", "Ryo", "Kage", "Roblox", "Rivals", "ESP", "FPS", "Ping", "Aimbot", "MM2", "Discord", "Webhook", "AFK", "CPU", "Blaze", "Ember", "WrenchSpy" }
-    local ROOTS = { KyubiHub = true, KyubiDiscordInvite = true }
-
-    local L = { code = "en", cache = {}, dirty = false, hooked = setmetatable({}, { __mode = "k" }), waiters = {}, order = {}, hi = {}, roots = {}, disabled = false }
-    T3.lang = L
-
-    local function note(text)
-        pcall(function() StarterGui:SetCore("SendNotification", { Title = "Language", Text = text, Duration = 6 }) end)
-    end
-    local function readFile(path)
-        local ok, raw = pcall(function() if isfile and readfile and isfile(path) then return readfile(path) end end)
-        return ok and raw or nil
-    end
-    local function writeFile(path, text) pcall(function() if writefile then writefile(path, text) end end) end
-    local function cacheFile(code) return "EggzyHub_lang_" .. code .. ".json" end
-
-    -- ---------------- masking ----------------
-    local function mask(text)
-        if type(text) ~= "string" or #text < 2 or #text > 300 then return nil end
-        if not text:find("%a") then return nil end
-        if text == LocalPlayer.Name or text == LocalPlayer.DisplayName or text:sub(1, 1) == "@" then return nil end
-        local _, nonAscii = text:gsub("[\x80-\xFF]", "")
-        if nonAscii > #text / 3 then return nil end
-        local toks = {}
-        local function put(s) toks[#toks + 1] = s; return "[" .. #toks .. "]" end
-        local out = text:gsub("%d+", put)
-        for _, w in ipairs(PROTECT) do out = out:gsub("%f[%w]" .. w .. "%f[%W]", put) end
-        local letters = out:gsub("%[%d+%]", "")
-        if not letters:find("%a") then return nil end
-        return out, toks
-    end
-    local function unmask(tr, toks)
-        local count = 0
-        local res = tr:gsub("%[%s*(%d+)%s*%]", function(n)
-            local t = toks[tonumber(n)]
-            if t then count = count + 1; return t end
-        end)
-        if count ~= #toks then return nil end
-        return res
-    end
-
-    -- ---------------- applying ----------------
-    local function showInst(inst, rec, translated, toks)
-        local final = translated and unmask(translated, toks) or nil
-        if not final or final == "" then final = rec.orig end
-        if inst[rec.prop] ~= rec.orig and inst[rec.prop] ~= rec.shown then return end -- the hub changed it meanwhile; its own signal handles that
-        if final == rec.orig then rec.shown = nil return end
-        rec.shown = final
-        pcall(function() inst[rec.prop] = final end)
-    end
-    local function translateInst(inst, rec)
-        if L.code == "en" then return end
-        local masked, toks = mask(rec.orig)
-        if not masked then return end
-        local tr = L.cache[masked]
-        if tr then
-            showInst(inst, rec, tr, toks)
-            return
-        end
-        local w = L.waiters[masked]
-        if not w then
-            w = {}
-            L.waiters[masked] = w
-            -- texts that are on screen right now are looked up first
-            local visible = true
-            local p = inst.Parent
-            while p do
-                if p:IsA("GuiObject") and not p.Visible then visible = false break end
-                if p:IsA("ScreenGui") then break end
-                p = p.Parent
-            end
-            if visible and inst:IsA("GuiObject") and not inst.Visible then visible = false end
-            if visible then L.hi[#L.hi + 1] = masked else L.order[#L.order + 1] = masked end
-        end
-        w[#w + 1] = inst
-    end
-    local function propFor(inst)
-        if inst:IsA("TextLabel") or inst:IsA("TextButton") then return "Text" end
-        if inst:IsA("TextBox") then return "PlaceholderText" end
-    end
-    local function hook(inst)
-        if L.hooked[inst] then return end
-        local prop = propFor(inst)
-        if not prop then return end
-        local rec = { prop = prop, orig = inst[prop], shown = nil }
-        L.hooked[inst] = rec
-        rec.conn = inst:GetPropertyChangedSignal(prop):Connect(function()
-            local cur = inst[prop]
-            if cur == rec.shown then return end
-            rec.orig = cur
-            rec.shown = nil
-            translateInst(inst, rec)
-        end)
-        translateInst(inst, rec)
-    end
-    -- first run: every hub window stays hidden (Enabled forced false, the value the script wanted is remembered) until a language is picked
-    local hold = T3.langHold
-    local heldDesired, heldConn = hold and hold.desired or {}, {}
-    local function holdRoot(root)
-        if not hold or not hold.active or heldConn[root] then return end
-        if heldDesired[root] == nil or root.Enabled then heldDesired[root] = root.Enabled end
-        local forcing = false
-        local function force() forcing = true; pcall(function() root.Enabled = false end); forcing = false end
-        force()
-        heldConn[root] = root:GetPropertyChangedSignal("Enabled"):Connect(function()
-            if forcing or not hold.active then return end
-            heldDesired[root] = root.Enabled
-            if root.Enabled then force() end
-        end)
-    end
-    local function release()
-        if not hold or not hold.active then return end
-        hold.active = false
-        for root, conn in pairs(heldConn) do
-            pcall(function() conn:Disconnect() end)
-            pcall(function() root.Enabled = heldDesired[root] == true end)
-        end
-    end
-    local function watchRoot(root)
-        if L.roots[root] then return end
-        L.roots[root] = true
-        holdRoot(root)
-        task.spawn(function()
-            local n = 0
-            for _, d in ipairs(root:GetDescendants()) do
-                pcall(hook, d)
-                n = n + 1
-                if n % 250 == 0 then task.wait() end
-            end
-        end)
-        track(root.DescendantAdded:Connect(function(d) pcall(hook, d) end))
-    end
-    local function scanRoots()
-        local okP, parent = pcall(guiParent)
-        if not okP or not parent then return end
-        for _, c in ipairs(parent:GetChildren()) do
-            if c:IsA("ScreenGui") and ROOTS[c.Name] then watchRoot(c) end
-        end
-    end
-
-    -- ---------------- translation requests ----------------
-    local function httpPost(url, body)
-        local req = request or http_request or (syn and syn.request) or (http and http.request)
-        if not req then return nil, "no request function" end
-        local okR, res = pcall(req, { Url = url, Method = "POST", Headers = { ["Content-Type"] = "application/x-www-form-urlencoded" }, Body = body })
-        if not okR then return nil, "request error: " .. tostring(res):sub(1, 80) end
-        if type(res) ~= "table" then return nil, "no response" end
-        local code = tonumber(res.StatusCode or res.status_code or res.Status)
-        local text = res.Body or res.body
-        if (code and code ~= 200) or (not code and res.Success == false) then return nil, "HTTP " .. tostring(code or "?"), code end
-        if type(text) ~= "string" or text == "" then return nil, "empty body" end
-        return text
-    end
-    -- list of strings (no line breaks inside) -> list of translations (same order, nil where missing), or nil + reason
-    local function translateList(list, target)
-        local J = table.concat(list, "\n")
-        local okE, q = pcall(function() return HttpService:UrlEncode(J) end)
-        if not okE then return nil, "could not encode" end
-        local lastWhy = "no host tried"
-        -- two POST hosts through request(), then a plain GET through game:HttpGet (the same call the loader uses) for executors whose request() cannot reach Google
-        for _, try in ipairs({ { "translate.googleapis.com" }, { "translate.google.com" }, { "translate.googleapis.com", get = true } }) do
-            local host = try[1]
-            local query = "client=gtx&sl=en&dt=t&tl=" .. target .. "&q=" .. q
-            local text, why, code
-            if try.get then
-                local okG, body = pcall(function() return game:HttpGet("https://" .. host .. "/translate_a/single" .. "?" .. query) end)
-                if okG and type(body) == "string" and body ~= "" then text = body else why = "HttpGet: " .. tostring(body):sub(1, 80) end
-            else
-                text, why, code = httpPost("https://" .. host .. "/translate_a/single", query)
-            end
-            if text then
-                local okD, data = pcall(function() return HttpService:JSONDecode(text) end)
-                if okD and type(data) == "table" and type(data[1]) == "table" then
-                    local starts, p = {}, 1
-                    for i, s in ipairs(list) do starts[i] = p; p = p + #s + 1 end
-                    local res, pos, li = {}, 1, 1
-                    for _, seg in ipairs(data[1]) do
-                        if type(seg) == "table" and type(seg[1]) == "string" and type(seg[2]) == "string" then
-                            while li < #list and starts[li + 1] <= pos do li = li + 1 end
-                            res[li] = (res[li] or "") .. seg[1]
-                            pos = pos + #seg[2]
-                        end
-                    end
-                    if pos < #J then return nil, "misaligned" end
-                    for i = 1, #list do if res[i] then res[i] = res[i]:gsub("%s+$", "") end end
-                    return res
-                end
-                lastWhy = host .. ": unreadable answer"
-            else
-                lastWhy = host .. ": " .. tostring(why)
-                if code == 429 then return nil, "rate limited", 429 end
-            end
-        end
-        return nil, lastWhy
-    end
-
-    local function saveCache()
-        if not L.dirty or L.code == "en" then return end
-        L.dirty = false
-        local okJ, enc = pcall(function() return HttpService:JSONEncode(L.cache) end)
-        if okJ then writeFile(cacheFile(L.code), enc) end
-    end
-    local function loadCache(code)
-        L.cache = {}
-        L.dirty = false
-        local raw = readFile(cacheFile(code))
-        if raw then
-            local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
-            if okD and type(data) == "table" then L.cache = data end
-        end
-    end
-
-    local netFails, warned, inflight, pauseUntil = 0, false, 0, 0
-    local function nextBatch()
-        local list, chars = {}, 0
-        while chars < 1200 and #list < 40 do -- kept small so the GET fallback's URL stays short
-            local src = #L.hi > 0 and L.hi or L.order
-            if #src == 0 then break end
-            local m = table.remove(src, 1)
-            if L.waiters[m] then list[#list + 1] = m; chars = chars + #m + 1 end
-        end
-        return list
-    end
-    local function runBatch(list)
-        local target = L.code
-        local res, why, code = translateList(list, target)
-        if not res and why == "misaligned" and #list > 1 then
-            res = {}
-            for i, s in ipairs(list) do
-                local r = translateList({ s }, target)
-                res[i] = r and r[1] or nil
-            end
-        end
-        if target ~= L.code then
-            for _, m in ipairs(list) do L.waiters[m] = nil end -- the language changed while waiting: drop this answer
-        elseif res then
-            netFails = 0
-            if not L.told then L.told = true; note("Translation is working (" .. target .. ").") end
-            for i, m in ipairs(list) do
-                local w = L.waiters[m]
-                L.waiters[m] = nil
-                local tr = res[i]
-                if tr and tr ~= "" then
-                    L.cache[m] = tr
-                    L.dirty = true
-                    for _, inst in ipairs(w or {}) do
-                        local rec = L.hooked[inst]
-                        if rec then
-                            local mm, toks = mask(rec.orig)
-                            if mm == m then showInst(inst, rec, tr, toks) end
-                        end
-                    end
-                end
-            end
-        else
-            netFails = netFails + 1
-            if netFails == 1 then note("Translate lookup failed: " .. tostring(why)) end
-            for _, m in ipairs(list) do L.order[#L.order + 1] = m end -- try again later
-            if code == 429 then pauseUntil = os.clock() + 20 end
-            if netFails >= 4 then
-                L.disabled = true
-                if not warned then warned = true; note("Translation unavailable (" .. tostring(why) .. "). The script stays in English.") end
-            end
-        end
-    end
-    task.spawn(function()
-        local lastSave = os.clock()
-        while Alive do
-            task.wait(0.1)
-            if L.code ~= "en" and not L.disabled and os.clock() >= pauseUntil then
-                while inflight < 3 and (#L.hi > 0 or #L.order > 0) do
-                    local list = nextBatch()
-                    if #list == 0 then break end
-                    inflight = inflight + 1
-                    task.spawn(function()
-                        pcall(runBatch, list)
-                        inflight = inflight - 1
-                    end)
-                end
-            end
-            if os.clock() - lastSave > 8 then lastSave = os.clock(); saveCache() end
-        end
-        saveCache()
-    end)
-
-    -- ---------------- switching ----------------
-    function L.setLang(code)
-        if not VALID[code] then return end
-        saveCache()
-        -- back to the original English first
-        for inst, rec in pairs(L.hooked) do
-            if rec.shown then
-                local o = rec.orig
-                rec.shown = o
-                pcall(function() inst[rec.prop] = o end)
-                rec.shown = nil
-            end
-        end
-        L.waiters, L.order, L.hi = {}, {}, {}
-        L.told = false
-        L.code, L.disabled, netFails, warned = code, false, 0, false
-        writeFile(LANG_FILE, code)
-        if code == "en" then L.cache = {} return end
-        loadCache(code)
-        scanRoots()
-        task.spawn(function()
-            local n = 0
-            for inst, rec in pairs(L.hooked) do
-                if inst.Parent then pcall(translateInst, inst, rec) end
-                n = n + 1
-                if n % 250 == 0 then task.wait() end
-            end
-            note("Language " .. code .. ": " .. n .. " texts found.")
-        end)
-    end
-
-    -- ---------------- picker window ----------------
-    local picker
-    function L.openPicker(first)
-        if picker and picker.Parent then picker:Destroy() end
-        local sg = Instance.new("ScreenGui")
-        sg.Name = "EggzyLanguage"
-        sg.ResetOnSpawn = false
-        sg.DisplayOrder = 100
-        sg.IgnoreGuiInset = true
-        sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        picker = sg
-        local back = Instance.new("TextButton")
-        back.Size = UDim2.fromScale(1, 1)
-        back.BackgroundColor3 = Color3.new(0, 0, 0)
-        back.BackgroundTransparency = 0.45
-        back.Text = ""
-        back.AutoButtonColor = false
-        back.BorderSizePixel = 0
-        back.Parent = sg
-        local win = Instance.new("Frame")
-        win.AnchorPoint = Vector2.new(0.5, 0.5)
-        win.Position = UDim2.fromScale(0.5, 0.5)
-        win.Size = UDim2.fromScale(0.92, 0.9)
-        win.BackgroundColor3 = Theme.Background
-        win.BorderSizePixel = 0
-        win.Parent = back
-        local cons = Instance.new("UISizeConstraint")
-        cons.MaxSize = Vector2.new(470, 560)
-        cons.Parent = win
-        Instance.new("UICorner", win).CornerRadius = UDim.new(0, 10)
-        local st = Instance.new("UIStroke")
-        st.Color = Theme.Accent
-        st.Thickness = 1
-        st.Transparency = 0.5
-        st.Parent = win
-        local function label(text, size, color, font, y, h)
-            local t = Instance.new("TextLabel")
-            t.BackgroundTransparency = 1
-            t.Size = UDim2.new(1, -24, 0, h)
-            t.Position = UDim2.new(0, 12, 0, y)
-            t.Text = text
-            t.TextColor3 = color
-            t.Font = font
-            t.TextSize = size
-            t.TextWrapped = true
-            t.Parent = win
-            return t
-        end
-        label("Select your language", 20, Theme.Text, Enum.Font.GothamBold, 10, 28)
-        label("Elige tu idioma  |  Choisissez votre langue  |  選擇語言  |  Выберите язык", 11, Theme.TextDim, Enum.Font.Gotham, 38, 28)
-        local list = Instance.new("ScrollingFrame")
-        list.Position = UDim2.new(0, 12, 0, 74)
-        list.Size = UDim2.new(1, -24, 1, first and -86 or -128)
-        list.BackgroundTransparency = 1
-        list.BorderSizePixel = 0
-        list.ScrollBarThickness = 4
-        list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        list.CanvasSize = UDim2.new()
-        list.Parent = win
-        local grid = Instance.new("UIGridLayout")
-        grid.CellSize = UDim2.new(0.5, -4, 0, 40)
-        grid.CellPadding = UDim2.fromOffset(8, 8)
-        grid.SortOrder = Enum.SortOrder.LayoutOrder
-        grid.Parent = list
-        for i, l in ipairs(LANGS) do
-            local b = Instance.new("TextButton")
-            b.LayoutOrder = i
-            b.Text = l[2]
-            b.Font = Enum.Font.GothamMedium
-            b.TextSize = 14
-            b.TextColor3 = Theme.Text
-            b.AutoButtonColor = false
-            b.BorderSizePixel = 0
-            local current = L.code == l[1]
-            b.BackgroundColor3 = current and Theme.Picked or Theme.Surface
-            b.Parent = list
-            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
-            local bs = Instance.new("UIStroke")
-            bs.Color = current and Theme.Accent or Theme.BorderSoft
-            bs.Thickness = 1
-            bs.Transparency = 0.4
-            bs.Parent = b
-            b.MouseEnter:Connect(function() b.BackgroundColor3 = Theme.SurfaceHover or Theme.Picked end)
-            b.MouseLeave:Connect(function() b.BackgroundColor3 = (L.code == l[1]) and Theme.Picked or Theme.Surface end)
-            b.MouseButton1Click:Connect(function()
-                L.setLang(l[1])
-                sg:Destroy()
-                picker = nil
-                release()
-            end)
-        end
-        if not first then
-            local close = Instance.new("TextButton")
-            close.AnchorPoint = Vector2.new(0, 1)
-            close.Position = UDim2.new(0, 12, 1, -12)
-            close.Size = UDim2.new(1, -24, 0, 36)
-            close.Text = "Close"
-            close.Font = Enum.Font.GothamBold
-            close.TextSize = 13
-            close.TextColor3 = Theme.Text
-            close.BackgroundColor3 = Theme.Off
-            close.AutoButtonColor = false
-            close.BorderSizePixel = 0
-            close.Parent = win
-            Instance.new("UICorner", close).CornerRadius = UDim.new(0, 7)
-            close.MouseButton1Click:Connect(function() sg:Destroy(); picker = nil end)
-        end
-        pcall(function() sg.Parent = guiParent() end)
-        if first and not sg.Parent then release() end -- the picker could not be shown: do not keep the hub hidden
-    end
-    T3.langOpen = function() L.openPicker(false) end
-
-    -- ---------------- start ----------------
-    local saved = readFile(LANG_FILE)
-    saved = saved and tostring(saved):match("[%w%-]+") or nil
-    scanRoots()
-    track(guiParent().ChildAdded:Connect(function(c)
-        if c:IsA("ScreenGui") and ROOTS[c.Name] then task.defer(watchRoot, c) end
-    end))
-    if saved and VALID[saved] then
-        print("[EggzyLanguage] saved language: " .. saved .. " (delete EggzyHub_Language.txt, or run ResetUses.lua, to see the picker again)")
-        L.setLang(saved)
-    else
-        local genv = {}
-        pcall(function() genv = getgenv() end)
-        local autoRun = genv.KyubiPayloadJob == tostring(game.JobId)
-        if not autoRun then
-            task.defer(function()
-                local okP, errP = pcall(L.openPicker, true)
-                if not okP then
-                    warn("[EggzyLanguage] the picker failed to open, showing the hub in English: " .. tostring(errP))
-                    release()
-                end
-            end)
-        else
-            print("[EggzyLanguage] picker skipped: auto-reload run")
-        end
-    end
-    task.spawn(function()
-        while Alive do task.wait(1) end
-        saveCache()
-        if picker then pcall(function() picker:Destroy() end) end
-    end)
-end)()
-print("[EggzyHub] Loaded successfully.")
