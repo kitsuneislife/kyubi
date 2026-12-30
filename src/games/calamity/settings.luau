@@ -982,7 +982,8 @@ add({
 		type = "toggle",
 		default = false,
 		label = "Save power",
-		desc = "Runs at 25 FPS while the game is in the background.",
+		desc = "Runs the game at 25 FPS, whatever the FPS limit says.",
+		hook = "fps-cap",
 	},
 	{
 		id = "PerfFpsCap",
@@ -994,6 +995,7 @@ add({
 		unit = " FPS",
 		label = "FPS limit",
 		desc = "The most frames per second. 0 means no limit.",
+		hook = "fps-cap",
 	},
 })
 

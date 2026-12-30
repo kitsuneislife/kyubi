@@ -82,6 +82,7 @@ return function(ctx)
 	-- Game parts we have not found yet [unverified in game]
 	store:setMissingHook("assessment", "Not available yet: this part of the game is not known.")
 	store:setMissingHook("stat-output", "Not available yet: this stat is not known.")
+	if type(setfpscap) ~= "function" then store:setMissingHook("fps-cap", "Your executor can't limit the frame rate.") end
 	store:setMissingHook("stat-reserves", "Not available yet: this stat is not known.")
 
 	for name, job in pairs({ bosses = bosses, moves = moves, stats = stats }) do
