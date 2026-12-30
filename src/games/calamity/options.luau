@@ -932,7 +932,7 @@ return function(ctx)
 				ui.lblStatPoints = gbShrineUtil:AddLabel("Unspent Points: 0", true)
 				gbShrineUtil:AddButton({
 					Text    = "Unlock All Shrines",
-					Tooltip = "Visits every undiscovered Shrine once out of combat to unlock in-game Shrine travel.",
+					Tooltip = "Visits every undiscovered Shrine once out of combat to unlock in-game Shrine travel. Press again to stop; combat stops it too.",
 					Func    = function()
 						if Automation and type(Automation.unlockAllShrines) == "function" then
 							Automation.unlockAllShrines()
