@@ -20,7 +20,7 @@ end
 
 local function facts(change)
 	local base = {
-		chosen = "Disciplinary Pit (Endless)",
+		chosen = "pit",
 		grade = "Grade 2",
 		chosenGrade = "Grade 2",
 		level = 50,
@@ -50,18 +50,16 @@ local function next_(state, change, elapsed)
 end
 
 test("level 39 is told, level 40 may enter, and no raid is swapped in", function()
-	eq(select(2, Flow.ready(facts({ chosen = "Ton Room", level = 39 }))), "Ton Room needs level 40. You are 39")
-	eq((Flow.ready(facts({ chosen = "Ton Room", level = 40 }))), true)
-	eq(List.byName("Ton Room").id, "ton")
+	eq(select(2, Flow.ready(facts({ chosen = "ton", level = 39 }))), "Ton Room needs level 40. You are 39")
+	eq((Flow.ready(facts({ chosen = "ton", level = 40 }))), true)
 	eq(List.byId("ton").name, "Ton Room")
 end)
 
-test("a raid without an id, an unknown raid and a missing grade say why", function()
-	eq(select(2, Flow.ready(facts({ chosen = "Finger Bearer" }))), "Finger Bearer is not available yet: its id is not known")
-	eq(select(2, Flow.ready(facts({ chosen = "Nothing" }))), "There is no raid called Nothing")
+test("an unknown raid and a missing grade say why", function()
+	eq(select(2, Flow.ready(facts({ chosen = "nothing" }))), "There is no raid called nothing")
 	local missing = facts({ chosenGrade = "Grade 9" })
 	missing.grade = nil
-	eq(select(2, Flow.ready(missing)), "Disciplinary Pit (Endless) does not offer Grade 9")
+	eq(select(2, Flow.ready(missing)), "Disciplinary Pit does not offer Grade 9")
 end)
 
 test("the way in", function()

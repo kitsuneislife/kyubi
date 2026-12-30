@@ -29,7 +29,7 @@ export type Facts = {
 	prepared: boolean, -- readiness said go
 	sinceJob: number, -- seconds since the last job ended
 	wanted: number, -- jobs to do; 0 has no limit
-	maxLost: number, -- lost in a row before stopping
+	maxLost: number, -- FarmJobMaxFails: lost in a row before stopping
 	record: Record,
 }
 

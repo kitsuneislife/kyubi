@@ -14,9 +14,9 @@ local BOSS_WEIGHT = 0.72
 export type Record = { done: number, won: number, lost: number, lostInRow: number, last: string?, wave: number }
 
 export type Facts = {
-	chosen: string, -- the raid's name in the settings
+	chosen: string, -- FarmRaidArena: a raid id
 	grade: string?, -- what will be asked for; nil when the chosen grade is not offered
-	chosenGrade: string,
+	chosenGrade: string, -- its label
 	level: number,
 	inRaid: string?, -- raid id
 	live: string, -- RaidLive.State: wave, rest, boss, won, lost
@@ -93,11 +93,9 @@ function RaidFlow.ready(facts: Facts): (boolean, string?)
 	if facts.inRaid then
 		return true, nil
 	end
-	local raid = RaidList.byName(facts.chosen)
+	local raid = RaidList.byId(facts.chosen)
 	if not raid then
 		return false, `There is no raid called {facts.chosen}`
-	elseif not raid.id then
-		return false, `{raid.name} is not available yet: its id is not known`
 	elseif raid.level and facts.level < raid.level then
 		return false, `{raid.name} needs level {raid.level}. You are {facts.level}`
 	elseif facts.wanted > 0 and record.done >= facts.wanted then
