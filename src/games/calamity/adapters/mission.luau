@@ -3,6 +3,7 @@
 return function(ctx)
 	local Workspace = game:GetService("Workspace")
 	local JobStream = require("../decide/job-stream")
+	local Targets = require("../decide/targets")
 	local farm = ctx.farm
 	local LocalPlayer = ctx.LocalPlayer
 	local BOSS_PIN_RANGE = 1500 -- studs
@@ -190,6 +191,7 @@ return function(ctx)
 					run = model:GetAttribute("For"),
 					inZone = info ~= nil and ctx.JobPlace.contains(info, root.Position),
 					boss = boss == true,
+					current = model == farm.engagedTarget and distance <= Targets.KEEP_WITHIN,
 				})
 			end
 		end

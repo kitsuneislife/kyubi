@@ -115,6 +115,8 @@ test("foes: ours only, disguised must be proven, wounded first", function()
 		table.insert(keys, item.key)
 	end
 	eq(table.concat(keys, " "), "hurt ourMask near")
+	list = Target.foes({ foe("hurt", 4, { health = 0.5 }), foe("fought", 9, { current = true }) }, 1, {}, 50)
+	eq(list[1].key, "fought", "the one being fought is kept")
 end)
 
 test("the ladder visits each step once and ends saying it is stuck", function()

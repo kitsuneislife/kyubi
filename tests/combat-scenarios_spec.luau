@@ -690,6 +690,50 @@ test("a roll does not go off a ledge", function()
 	assert(roll(root.Position - root.CFrame.RightVector * 6, nil, false) == "D", "in the air every side is the same")
 end)
 
+test("a boss that vanishes in the middle of the fight leaves nothing held", function()
+	local s = bossFarm({ choso = { at = Vector3.new(-9000, 3, 3000) } })
+	local boss = s.enemy({ name = "Choso", at = s.position() + Vector3.new(6, 0, 0), boss = true })
+	s.tree.setAttr(s.world.character, "InBossFight", "choso")
+	s.advance(4)
+	assert(punches(s) > 3, "did not fight: " .. s.status())
+	s.remove(boss)
+	s.advance(1)
+	local since = now(s)
+	s.advance(6)
+	assert(punches(s, since) == 0, "punches the air: " .. s.status())
+	s.tree.setAttr(s.world.character, "InBossFight", nil)
+	s.advance(4)
+	assert(s.status():find("Going to Choso", 1, true), s.status())
+	clean(s)
+end)
+
+test("a new character without energy or moves keeps to one enemy of a group", function()
+	local s = booted()
+	s.attribute("Level", 1)
+	s.attribute("MaxCursedEnergy", nil)
+	s.attribute("CursedEnergy", nil)
+	s.toggle("FarmAutoRaid", true)
+	s.startRaid("pit")
+	local foes = {}
+	for i = 1, 4 do
+		foes[i] = s.raidFoe("pit", Vector3.new(5 + i, 3, i))
+	end
+	local last, changes = nil, 0
+	for i = 1, 100 do
+		for k, foe in foes do -- they change places all the time
+			s.tree.set(foe.root, "Position", s.position() + Vector3.new(5 + (i + k) % 4, 0, k - 2))
+		end
+		s.advance(0.1)
+		local target = s.ctx().farm.engagedTarget
+		changes += if target ~= last then 1 else 0
+		last = target
+	end
+	assert(punches(s) > 10, "did not fight: " .. s.status())
+	assert(charges(s) == 0, "charged an energy it does not have")
+	assert(changes <= 2, "changed its target " .. changes .. " times")
+	clean(s)
+end)
+
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("combat-scenarios_spec failed", 0)

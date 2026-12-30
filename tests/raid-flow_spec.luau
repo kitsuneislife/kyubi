@@ -149,6 +149,9 @@ test("a raid that guards something judges foes by it", function()
 	eq(Flow.order(foes, false)[2].key, "hurt")
 	eq(Flow.order(foes, false)[3].key, "near")
 	eq(foes[1].key, "near", "the list given is not changed")
+	foes[1].current = true
+	eq(Flow.order(foes, false)[1].key, "near", "the one being fought is kept")
+	eq(Flow.order(foes, true)[1].key, "onUs", "but not while another attacks what we guard")
 end)
 
 test("the wave text says only what the game says", function()

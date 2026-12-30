@@ -230,6 +230,16 @@ local function nearestTo(self: JobObjectives, foes: { any }, at: any, radius: nu
 	return best
 end
 
+-- The one being fought when it is there too, so that a crowd does not turn us from one to the next
+local function oneNear(self: JobObjectives, foes: { any }, at: any, radius: number): any
+	for _, foe in foes do
+		if foe.current and self._s.hands.between(foe.at, at) <= radius then
+			return foe
+		end
+	end
+	return nearestTo(self, foes, at, radius)
+end
+
 function JobObjectives._press(self: JobObjectives, pin: any, radii: { number }, now: number, dt: number): string?
 	local memory, hands = self._memory, self._s.hands
 	local prompt: any = nil
@@ -267,7 +277,7 @@ function JobObjectives._combat(self: JobObjectives, pin: any, verb: string, foes
 			foe = other
 		end
 	end
-	foe = foe or nearestTo(self, foes, pin.at, PIN_FOES)
+	foe = foe or oneNear(self, foes, pin.at, PIN_FOES)
 	if foe then
 		local text = self:_fight(foe, now)
 		if text then
@@ -330,7 +340,7 @@ function JobObjectives._escort(self: JobObjectives, job: any, me: any, pin: any,
 		memory.waited = 0
 	end
 	if action == "guard" then
-		local foe = if nearAlly and hands.between(nearAlly.at, ally.at) <= 32 then nearAlly else nearSelf
+		local foe = oneNear(self, foes, ally.at, 32) or nearSelf
 		return foe and self:_fight(foe, now)
 	elseif action == "wait" then
 		hands.stay()
@@ -380,7 +390,7 @@ function JobObjectives._target(self: JobObjectives, job: any, me: any, pin: any,
 	elseif verb == "deliver" then
 		return self:_press(pin, { 14, 32 }, now, dt)
 	elseif verb == "sense" then
-		local foe = nearestTo(self, foes, me.at, 60)
+		local foe = oneNear(self, foes, me.at, 60)
 		local text = foe and self:_fight(foe, now)
 		if text then
 			return text
@@ -405,7 +415,7 @@ function JobObjectives._target(self: JobObjectives, job: any, me: any, pin: any,
 	end
 	if not memory.carrying and pin.kind ~= "help" then
 		local careful = pin.kind == "item" or pin.kind == "body"
-		local foe = nearestTo(self, foes, me.at, if careful then 52 else 22)
+		local foe = oneNear(self, foes, me.at, if careful then 52 else 22)
 		local text = foe and self:_fight(foe, now)
 		if text then
 			return text
