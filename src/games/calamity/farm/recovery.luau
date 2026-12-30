@@ -1,6 +1,7 @@
 -- Runs activities/recover for the farm: where the safe pocket is, how to get there and how to heal.
 return function(ctx)
 	local Recover = require("../activities/recover")
+	local Heal = require("../decide/heal")
 	local farm = ctx.farm
 	local AC_LIMITS = ctx.AC_LIMITS
 	local GameAdapter = ctx.GameAdapter
@@ -102,20 +103,33 @@ return function(ctx)
 		return gaveUpWith ~= nil and not profile.lastLife
 	end
 
+	-- Answering needs no hands and the car takes a while, so a call is taken while healing, except
+	-- below the retreat limit: the job would start by hiding.
+	local function takeCall(health, profile, limits, now)
+		local call = ctx.goals:wants("jobs") and not RaidHelper.isActive() and ctx.Phone.call()
+		if not call then return end
+		if call == "talking" or health >= Heal.limits(profile, limits).retreat then
+			ctx.Phone.answer(now)
+		else
+			Automation.status = Automation.status .. ". A job is calling, too hurt to take it"
+		end
+	end
+
 	-- Returns true while the character is getting away or healing, so nothing else may use it
 	function farm.stepRecovery(myChar, myHrp, myHum, canRest, dt, now)
 		frame.char, frame.hrp, frame.dt, frame.now = myChar, myHrp, dt, now
 		local health, profile = myHum.Health / math.max(myHum.MaxHealth, 1) * 100, ctx.Character.profile()
 		if isHopeless(health, profile) then return false end
+		local limits = {
+			retreat = setting("FarmRetreatHp"), rest = setting("FarmRestHp"), back = setting("FarmReturnHp"),
+		}
 		local result, status = recover:step({
 			health = health,
 			inCombat = Movement.isLocalInCombat(myChar),
 			knocked = myChar:GetAttribute("KnockedDown") == true,
 			canRest = canRest,
 			profile = profile,
-			settings = {
-				retreat = setting("FarmRetreatHp"), rest = setting("FarmRestHp"), back = setting("FarmReturnHp"),
-			},
+			settings = limits,
 		}, dt)
 		if status then Automation.status = status.text end
 		if result == "fine" then
@@ -130,6 +144,7 @@ return function(ctx)
 			return false
 		end
 		Movement.setFarmDriving(false) -- the travel service moves the character now, not the farm
+		takeCall(health, profile, limits, now)
 		if recover:isResting() then farm.dismountUnderneathIfNeeded(myChar, myHrp) end
 		return true
 	end

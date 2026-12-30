@@ -607,6 +607,29 @@ test("health that comes back starts the count of deaths again", function()
 	clean(s)
 end)
 
+test("a call is answered while resting, unless too hurt for a job", function()
+	for _, case in { { 40, true }, { 20, false } } do
+		local s = booted()
+		s.toggle("FarmAutoPhoneJobs", true)
+		s.toggle("FarmLowHpSafe", true)
+		s.attribute("PhoneState", "waiting")
+		s.advance(2)
+		myHealth(s, case[1])
+		s.advance(1)
+		assert(s.status():find("Resting", 1, true), "not resting: " .. s.status())
+		local answers = 0
+		s.world.player.PlayerScripts.Missions.CallAction.Event:Connect(function() answers += 1 end)
+		s.attribute("MissionCall", "ringing")
+		s.advance(5)
+		assert((answers > 0) == case[2], case[1] .. "%: " .. s.status())
+		assert(case[2] or s.status():find("too hurt", 1, true), "does not say why: " .. s.status())
+		myHealth(s, 50)
+		s.advance(3)
+		assert(answers > 0, "not answered once healed: " .. s.status())
+		clean(s)
+	end
+end)
+
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("combat-scenarios_spec failed", 0)
