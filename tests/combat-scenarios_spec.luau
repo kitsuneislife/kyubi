@@ -673,6 +673,22 @@ test("turning Auto Parry off gives the character its own turning back", function
 	clean(s)
 end)
 
+test("a roll does not go off a ledge", function()
+	local s = booted()
+	local at = s.position() + Vector3.new(0, 500, 0)
+	s.tree.make("Part", { Name = "Ledge", Anchored = true, Size = Vector3.new(80, 2, 80), Position = at - Vector3.new(0, 4, 0), Parent = s.world.workspace })
+	local root = s.world.character.HumanoidRootPart
+	local roll = s.ctx().GameAdapter.solveRollDirection
+	local function from(x: number): string
+		s.tree.set(root, "Position", at + Vector3.new(x, 0, 0))
+		return roll(root.Position - root.CFrame.RightVector * 6, nil, false)
+	end
+	local side = root.CFrame.RightVector.X
+	assert(from(0) == "D", "with floor on every side it rolls away from the hit")
+	assert(from(36 * side) ~= "D", "rolled off the ledge")
+	s.tree.set(root, "Position", at + Vector3.new(0, 300, 0))
+	assert(roll(root.Position - root.CFrame.RightVector * 6, nil, false) == "D", "in the air every side is the same")
+end)
 
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then

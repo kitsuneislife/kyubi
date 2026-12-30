@@ -643,6 +643,7 @@ return function(ctx)
 			return true
 		end
 
+		local ROLL_FALL = 30 -- studs down without a floor: a roll there leaves the fight or falls into the void
 		-- Wall-checked Directional Roll Solver ("A" | "D" | "S" | "W")
 		-- Uses hrp.CollisionGroup + PerfectDodge exclusion filter so we never roll into solid walls or beams!
 		function GameAdapter.solveRollDirection(threatOrigin, threatDir, preferLateral)
@@ -699,6 +700,10 @@ return function(ctx)
 			local hum = ch:FindFirstChildOfClass("Humanoid")
 			local moveUnit = (hum and hum.MoveDirection.Magnitude > 0.2) and hum.MoveDirection.Unit or nil
 
+			-- Only while standing on something: in the air every side has the same fall
+			local down = Vector3.new(0, -ROLL_FALL, 0)
+			local standing = Workspace:Raycast(hrp.Position, down, rayParams) ~= nil
+
 			local bestKey = "D"
 			local bestScore = -1e9
 			for _, cand in ipairs(dirMap) do
@@ -708,6 +713,13 @@ return function(ctx)
 				-- Hard-penalize tight walls (< 6 studs) so lateral bonus never forces rolling into solid geometry
 				if clearance < 6.0 then
 					score = score - (6.0 - clearance) * 8.0
+				end
+
+				if standing then
+					local landing = hrp.Position + cand.vec * math.max(clearance - 1, 0)
+					if not Workspace:Raycast(landing, down, rayParams) then
+						score = score - 100 -- worse than any wall
+					end
 				end
 
 				if lineVec then
