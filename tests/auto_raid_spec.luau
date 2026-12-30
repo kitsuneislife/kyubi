@@ -240,6 +240,29 @@ test("a loss is counted once; the second in a row stops the raids", function()
 	eq((world.auto:ready()), true)
 end)
 
+test("another grade or raid forgets the losses in a row", function()
+	local world = setup()
+	for _ = 1, 2 do
+		world.id, world.live = "pit", { state = "lost", wave = 4 }
+		world.run(1)
+		world.id = nil
+		world.run(0.2)
+	end
+	eq((world.auto:ready()), false)
+	world.settings.FarmRaidGrade = "grade4"
+	world.run(0.1)
+	eq((world.auto:ready()), true)
+end)
+
+test("an entrance that navigation gave up on is set aside at once", function()
+	local world = setup()
+	world.run(2)
+	world.travel = "aside"
+	world.run(0.3)
+	eq(world.status.phase, "setAside")
+	eq(world.status.why, "Going to the Disciplinary Pit")
+end)
+
 test("a raid that never ends says how to leave", function()
 	local world = setup()
 	world.id, world.live = "pit", { state = "won", wave = 15 }
