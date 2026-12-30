@@ -115,6 +115,9 @@ return function(ctx)
 		level = function()
 			return tonumber(ctx.LocalPlayer:GetAttribute("Level")) or 0
 		end,
+		reroll = function()
+			return ctx.RerollFarm.plan()
+		end,
 		questNeedsRaid = function()
 			return farm.questNeedsRaid == true
 		end,

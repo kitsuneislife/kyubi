@@ -7,8 +7,6 @@ local GoalPlan = require("./goal-plan")
 
 return table.freeze({
 	goal = "FarmGoal",
-	hidden = { "reroll" }, -- no service runs it yet
-	unplaced = { "FarmRerollReincarnate" }, -- goes with it
 	order = "FarmQueue",
 	on = "FarmQueueOn",
 	plan = GoalPlan.plan,
@@ -72,6 +70,13 @@ return table.freeze({
 			goal = "level",
 			left = { { "What it does", "*plan:level" } },
 			right = {},
+		},
+		{
+			group = "Farm",
+			name = "Reroll",
+			goal = "reroll",
+			left = { { "Reroll", "RerollNow", "FarmRerollReincarnate" } },
+			right = { { "What it does", "*plan:reroll" } },
 		},
 		{
 			group = "Farm",
@@ -182,6 +187,7 @@ return table.freeze({
 		{ type = "info", id = "JobNow", label = "Current job" },
 		{ type = "info", id = "GradeNow", label = "Your grade" },
 		{ type = "info", id = "RaidNow", label = "Current raid" },
+		{ type = "info", id = "RerollNow", label = "This life" },
 		{ type = "info", id = "StatPoints", label = "Unspent points" },
 		{ type = "info", id = "BuildSummary", label = "How you fight" },
 		{ type = "info", id = "InstaKillNow", label = "Last use" },

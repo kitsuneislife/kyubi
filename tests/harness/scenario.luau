@@ -109,6 +109,7 @@ function Scenario.boot(opts)
 		FarmAutoBoss = "boss",
 		FarmAutoRaid = "raid",
 		FarmAutoPhoneJobs = "job",
+		FarmReroll = "reroll",
 		FarmAutoClanQuests = "custom", -- side quests only
 	}
 	function s.toggles(): { string }

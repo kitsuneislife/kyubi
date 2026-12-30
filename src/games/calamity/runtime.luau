@@ -129,6 +129,12 @@ return function(ctx)
 		for _, id in ipairs(ids) do apply(id) end
 	end
 
+	-- Another value for this run only, until reapply. It is not saved
+	function settings.hold(id, value)
+		LegacySettings.write(S, store, schema, id, value)
+		runEffect(id, value)
+	end
+
 	-- Called once every module is there: what was saved takes effect
 	function settings.begin()
 		started = true

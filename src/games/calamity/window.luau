@@ -60,6 +60,7 @@ return function(ctx)
 			JobNow = function() return tostring(Automation.jobSummary or "No active job") end,
 			GradeNow = function() return attribute("Grade", "-") end,
 			RaidNow = function() return tostring(Automation.raidSummary or "Outside raid") end,
+			RerollNow = function() return tostring(ctx.RerollFarm.status) end,
 			BossBoard = function()
 				Movement.getBossStatuses(false)
 				return tostring(Movement.bossSummary) .. "\n" .. tostring(Movement.bossDetailLines)

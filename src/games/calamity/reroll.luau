@@ -1,4 +1,6 @@
 -- Levels a character for special rerolls.
+local RerollPlan = require("./decide/reroll-plan")
+
 return function(ctx)
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,8 +26,8 @@ return function(ctx)
 	--   60     Disciplinary Pit until 250,000 yen, lose every life, be reborn
 	--   reborn Double EXP, open sealed objects, absorb cores and fragments, same route again
 	--
-	-- This only decides what to run. The normal farm toggles do the work, so everything it turns on is visible.
-	-- Ending a life can't be undone: it needs its own toggle, a perma death slot at Curse 60 and nothing in progress.
+	-- This runs while the goal is Reroll. The queue does the work, in the order of decide/reroll-plan.luau.
+	-- Ending a life can't be undone: it needs its own toggle, off at every start, a perma death slot at Curse 60 and nothing in progress.
 	-- ============================================================================
 	local Reroll = { status = "Off" }
 	ctx.RerollFarm = Reroll
@@ -33,15 +35,11 @@ return function(ctx)
 	do (function()
 		local Automation, Movement, kit = ctx.Automation, ctx.Movement, ctx.Automation.kit
 
-		local MAX_LEVEL       = 60
-		local LEVELS_PER_ROLL = 20
-		local RAID_FROM, RAID_TO = 40, 50   -- the stretch where raids beat quests
-		local BOOST_PRICE     = 250000      -- Double EXP, 30 minutes, read live on v1328
+		local BOOST_PRICE     = RerollPlan.BOOST_PRICE
 		local LIFE_GAP_SEC    = 9           -- a death takes about 7 s to respawn
-		local MEI_FROM        = 55
 		local KATANA_FROM     = 20
 		local KATANA_PRICE    = 14000       -- WeaponShop.Pool, sold in every town
-		local FEATHERS        = 3
+		local FEATHERS        = RerollPlan.FEATHERS
 		-- Wait after each use, a little over the item's own cooldown. Sealed objects may hold cores and fragments, so they go first
 		local EXP_ITEMS       = { { "sealed_box", 5.5 }, { "special_fragment", 5.5 }, { "spirit_core", 3.2 }, { "curse_fragment", 3.2 } }
 		local AXE             = { cursed_steel = 10, meimei_feather = 3, kukuru_steel = 6, mammoth_plate = 1 }
@@ -77,38 +75,21 @@ return function(ctx)
 			ctx.notify(title, text, 8)
 		end
 
-		local function setToggle(name, on)
-			local toggle = ctx.Toggles[name]
-			if toggle and toggle.Value ~= on then
-				ctx.Library:WithoutSaving(function() toggle:SetValue(on) end)
-			end
+		local function isOn()
+			return ctx.goals:running() and ctx.store:get("FarmGoal") == "reroll"
 		end
 
-		local PLANS = {
-			quests = { FarmAutoClanQuests = true, FarmAutoStats = true, FarmAutoFood = true },
-			boss   = { FarmAutoBoss = true, FarmAutoClanQuests = true, FarmAutoStats = true, FarmAutoFood = true },
-			raid   = { FarmAutoRaid = true, FarmAutoStats = true, FarmAutoFood = true },
-			pit    = { FarmAutoRaid = true, FarmAutoStats = true, FarmAutoFood = true },
-			none   = {},
-		}
-		-- All of these belong to the farm while it runs; a raid changes server, so what we set before can't be remembered
-		local MANAGED = { "FarmAutoClanQuests", "FarmAutoPhoneJobs", "FarmAutoRaid", "FarmAutoStats", "FarmAutoFood", "FarmAutoBoss", "FarmEnabled" }
-
-		local ARENAS = { raid = "Ton Room", pit = "Disciplinary Pit (Endless)" }
-		local userBosses = nil
+		-- What the goal needs, for as long as it runs. The saved settings stay as they are
+		local HELD = { "FarmBossTargets", "FarmAutoStats", "FarmAutoFood", "ParryEnabled" }
 
 		local function usePlan(name)
 			if plan == name then return end
 			plan = name
-			S.farm.raidArena = ARENAS[name] or S.farm.raidArena
-			if name == "boss" then
-				userBosses = userBosses or S.farm.bossTargets
-				S.farm.bossTargets = { ["Mei Mei"] = true }
-			elseif userBosses then
-				S.farm.bossTargets, userBosses = userBosses, nil
-			end
-			if name ~= "none" then setToggle("ParryEnabled", true) end
-			for _, toggle in ipairs(MANAGED) do setToggle(toggle, PLANS[name][toggle] == true) end
+			local idle = name == "done" or name == "end"
+			ctx.settings.reapply(idle and HELD or { "FarmBossTargets" })
+			if idle then return end
+			for _, id in ipairs({ "FarmAutoStats", "FarmAutoFood", "ParryEnabled" }) do ctx.settings.hold(id, true) end
+			if name == "boss" then ctx.settings.hold("FarmBossTargets", { mei = true }) end
 		end
 
 		-- Nothing running that a death or a teleport would ruin
@@ -138,7 +119,7 @@ return function(ctx)
 				for _, item in ipairs(EXP_ITEMS) do
 					local id, gap = item[1], item[2]
 					for _ = 1, 99 do
-						if not (isAliveEpoch() and S.farm.rerollFarm and boostActive()) or bag(id) < 1 then break end
+						if not (isAliveEpoch() and isOn() and boostActive()) or bag(id) < 1 then break end
 						local _, _, hum = GameAdapter.getLocalCharacter()
 						-- A special grade fragment takes a third of our health
 						if id == "special_fragment" and not (hum and hum.Health > hum.MaxHealth * 0.7) then break end
@@ -157,7 +138,7 @@ return function(ctx)
 		-- Called while we kneel at a shrine. Skills of the Heavenly Restriction branch only
 		function Reroll.learn()
 			local tree, buy = GameAdapter.SkillTree, kit.remote("TreeBuy", "RemoteFunction")
-			if not (S.farm.rerollFarm and tree and buy) then return end
+			if not (isOn() and tree and buy) then return end
 			for _, id in ipairs(SKILLS) do
 				local okCheck, reason = pcall(function() return tree.CheckAny(id, tree.ViewOf(LocalPlayer)) end)
 				if okCheck and reason == nil then
@@ -204,7 +185,7 @@ return function(ctx)
 
 		-- Returns true while it owns the character
 		function Reroll.errand(char, hrp, dt, now)
-			if not S.farm.rerollFarm or ctx.PlaceRole ~= "gameplay" or not isFree(char) then return false end
+			if not isOn() or ctx.PlaceRole ~= "gameplay" or not isFree(char) then return false end
 			if errandBusy then return true end
 			drawBest(now)
 			if now < errandAt then return false end
@@ -245,13 +226,13 @@ return function(ctx)
 				if kind ~= "Life" or type(life) ~= "table" or not ending then return end
 				if life.Reincarnate ~= "open" then
 					ending = false
-					S.farm.rerollFarm = false
+					ctx.goals:stop("This life can't be reborn")
 					ctx.notify("Your Choice", "This life can't be reborn. Choose at Tengen yourself.", 10)
 					return
 				end
 				regTask(task.spawn(function()
 					task.wait(6) -- let him finish talking
-					if isAliveEpoch() and ending and S.farm.rerollFarm and S.farm.rerollReincarnate then
+					if isAliveEpoch() and ending and isOn() and S.farm.rerollReincarnate then
 						pcall(tengen.FireServer, tengen, "Choose", "reincarnate")
 						Reroll.status = "Being reborn"
 					end
@@ -276,29 +257,11 @@ return function(ctx)
 
 		-- ---------------------------------------------------------------- what to do next
 
-		-- Pure, so it can be checked without the game
-		function Reroll.decide(state)
-			if state.level >= MAX_LEVEL then
-				if not state.perma then return "done", "Curse 60. Infinite lives can't be reborn" end
-				if state.reborn then return "done", "Second life finished. Start a new perma death slot in the menu" end
-				if state.yen < BOOST_PRICE then return "pit", ("Saving yen for Double EXP (%d%%)"):format(math.floor(state.yen / BOOST_PRICE * 100)) end
-				if not state.mayEnd then return "done", "Curse 60. Turn on Auto Reincarnate to go on" end
-				return "end", "Ready to be reborn"
-			end
-			local nextRoll = (math.floor(state.level / LEVELS_PER_ROLL) + 1) * LEVELS_PER_ROLL
-			local text = ("Curse %d, next reroll at %d"):format(state.level, nextRoll)
-			-- Raids are risky on the last life
-			if state.level >= RAID_FROM and state.level < RAID_TO and not (state.perma and state.lives < 2) then return "raid", text end
-			if state.level >= MEI_FROM and state.feathers < FEATHERS and not (state.perma and state.lives < 2) then return "boss", text end
-			return "quests", text
-		end
-
 		local function step()
+			S.farm.rerollFarm = isOn() -- side quests and stat points read it
 			if not S.farm.rerollFarm then
 				if plan then
-					usePlan("none")
-					-- the plan's own choices end here, and the player's count again
-					ctx.settings.reapply({ "FarmRaidArena", "FarmBossTargets", "FarmAutoStats", "FarmAutoFood", "ParryEnabled" })
+					ctx.settings.reapply(HELD) -- the player's own choices count again
 					plan, ending = nil, false
 					Reroll.status = "Off"
 				end
@@ -316,7 +279,7 @@ return function(ctx)
 				tellOnce("infinite", "Infinite Lives", "This slot can level up, but only a perma death slot can be reborn for more rerolls.")
 			end
 			local reborn = number("Reincarnations") >= 1
-			local action, text = Reroll.decide({
+			local action, text = RerollPlan.decide({
 				level = number("Level"), perma = isPerma(), lives = number("Lives"), reborn = reborn,
 				yen = number("Yen"), mayEnd = S.farm.rerollReincarnate == true,
 				feathers = bag("meimei_axe") > 0 and FEATHERS or bag("meimei_feather"),
@@ -326,18 +289,21 @@ return function(ctx)
 				buyBoost(os.clock())
 				if boostActive() then absorbItems() end
 			end
+			usePlan(action)
 			if action == "end" then
-				usePlan("none")
 				endLife(char, hum, os.clock())
 				return
 			end
 			ending = false
 			if action == "done" then
-				usePlan("none")
-				tellOnce(text, "Reroll Farm", text .. ".")
-				return
+				tellOnce(text, "Reroll", text .. ".")
 			end
-			usePlan(action)
+		end
+
+		-- For the queue: what to run now, nothing until the character is there
+		function Reroll.plan()
+			if not plan and isOn() then step() end
+			return RerollPlan.runs(plan or "done")
 		end
 
 		ctx.scheduler:add({ name = "RerollFarm", rate = 1, run = step })
