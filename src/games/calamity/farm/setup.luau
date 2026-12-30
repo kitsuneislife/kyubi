@@ -22,7 +22,6 @@ return function(ctx)
 			kills       = 0,
 			loots       = 0,
 			missions    = 0,
-			raidWaves   = 0,
 			statsSpent  = 0,
 		},
 	}
