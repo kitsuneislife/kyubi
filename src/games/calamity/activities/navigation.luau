@@ -67,7 +67,7 @@ export type Path = { done: boolean, points: { Point }? }
 export type Body = {
 	view: () -> View?, -- nil without a living character
 	move: (to: Point, speed: number, dt: number, face: Point?) -> Point, -- where it put us
-	hold: () -> (),
+	hold: (at: Point) -> (), -- keeps the character there, against gravity
 	release: () -> (), -- soft landing
 	floorBelow: (at: Point) -> number?,
 	ceiling: (from: Point, stand: Point, lift: number) -> boolean,
@@ -108,6 +108,8 @@ export type Trip = {
 	legTimeout: number,
 	distance: number,
 	heldBy: string?,
+	hanging: boolean, -- the wait began off the ground, so the service keeps holding the character
+	holdAt: Point?, -- where the current hold began
 }
 
 export type Options = { clock: () -> number, arbiter: Arbiter.Arbiter, body: Body }
@@ -129,6 +131,7 @@ local ENTITY_LOST = 3 -- seconds an entity may be unseen
 local TARGET_MOVED = 12 -- studs before a leg is measured again
 local LEG_SPARE = 10 -- seconds on top of twice the expected flight
 local AROUND_LIFT = 12
+local HOLD_SLIP = 8 -- studs off a held position that mean the game moved the character, not gravity
 local PATH_REACH = 4.5 -- studs, flat (farm/missions.luau, escort)
 local PATH_HEIGHT = 3 -- the root above a path point
 local FORGET_AFTER = 5 -- seconds without a caller
@@ -171,11 +174,19 @@ local function isMoving(goal: Goal): boolean
 end
 
 local function isDriving(trip: Trip): boolean
+	if trip.state == "Held" or trip.state == "WaitTarget" then
+		return trip.hanging
+	end
 	return TravelState.isDriving(trip.state)
 		or (trip.goal.kind == "near" and (trip.state == "Settle" or trip.state == "Arrived"))
 end
 
-local function enter(self: Navigation, trip: Trip, state: TravelState.State, reason: TravelState.Reason)
+local function isOffGround(self: Navigation, at: Point): boolean
+	local floor = self._options.body.floorBelow(at)
+	return floor == nil or at.Y - floor > FLOOR_GAP + HYSTERESIS
+end
+
+local function enter(self: Navigation, trip: Trip, state: TravelState.State, reason: TravelState.Reason, view: View?)
 	trip.reason = reason
 	if state == trip.state then
 		return
@@ -183,6 +194,8 @@ local function enter(self: Navigation, trip: Trip, state: TravelState.State, rea
 	local wasDriving, previous = isDriving(trip), trip.state
 	trip.state = state
 	trip.since = self._options.clock()
+	trip.holdAt = nil
+	trip.hanging = view ~= nil and (state == "Held" or state == "WaitTarget") and isOffGround(self, view.position)
 	if state == "Fade" or previous == "Paused" or previous == "Held" then
 		Progress.restart(trip.progress)
 		trip.choice = nil
@@ -233,6 +246,8 @@ local function newTrip(lease: Arbiter.Lease, goal: Goal, key: string, now: numbe
 		legTimeout = math.huge,
 		distance = 0,
 		heldBy = nil,
+		hanging = false,
+		holdAt = nil,
 	}
 end
 
@@ -346,12 +361,15 @@ local function lookUp(self: Navigation, trip: Trip, now: number)
 	end
 end
 
+-- States that began at the goal: sinking a little does not end them.
+local AT_GOAL: { [string]: boolean } = { Settle = true, Arrived = true, Stream = true, WaitTarget = true }
+
 local function isAtGoal(trip: Trip, at: Point): boolean
 	local target, stand, goal = trip.target, trip.stand, trip.goal
 	if not target or not stand then
 		return false
 	end
-	local slack = if trip.state == "Settle" or trip.state == "Arrived" then HYSTERESIS else 0
+	local slack = if AT_GOAL[trip.state] then HYSTERESIS else 0
 	if goal.kind == "near" then
 		return Route.distance(at, stand) <= goal.reach + slack
 	elseif goal.kind == "zone" and target.inside ~= nil then
@@ -430,6 +448,16 @@ local function facePoint(trip: Trip, at: Point, to: Point): Point?
 	return nil
 end
 
+-- Writes the position the hold began at: without a speed gravity still pulls the character down.
+local function hold(self: Navigation, trip: Trip, view: View)
+	local at = trip.holdAt
+	if not at or Route.distance(at, view.position) > HOLD_SLIP then
+		at = view.position
+		trip.holdAt = at
+	end
+	self._options.body.hold(at :: Point)
+end
+
 -- Moves one frame along the current leg.
 local function drive(self: Navigation, trip: Trip, view: View, now: number, dt: number)
 	local choice, stand, body = trip.choice, trip.stand, self._options.body
@@ -441,6 +469,8 @@ local function drive(self: Navigation, trip: Trip, view: View, now: number, dt: 
 		if choice.kind == "teleport" then
 			body.teleport(choice.to)
 			trip.moved = true
+			trip.holdAt = nil
+			return
 		elseif choice.kind == "walk" then
 			to = walkTo(self, trip, view.position, stand)
 		elseif choice.kind == "door" then
@@ -451,9 +481,10 @@ local function drive(self: Navigation, trip: Trip, view: View, now: number, dt: 
 		end
 	end
 	if not to or not ending then
-		body.hold()
+		hold(self, trip, view)
 		return
 	end
+	trip.holdAt = nil
 	local target, final = to :: Point, ending :: Point
 	local speed = trip.goal.speed or DEFAULT_SPEED
 	if not isMoving(trip.goal) then
@@ -552,12 +583,15 @@ local function advance(self: Navigation, trip: Trip, view: View, now: number, dt
 	elseif state == "Recover" then
 		changeApproach(trip, snapshot.stuck)
 	end
-	enter(self, trip, state, reason)
+	enter(self, trip, state, reason, view)
+	if view.held then
+		trip.hanging = false -- the game has the character
+	end
 	if isDriving(trip) then
 		if state == "Leg" or state == "Settle" or state == "Arrived" then
 			drive(self, trip, view, now, dt)
 		else
-			self._options.body.hold()
+			hold(self, trip, view)
 		end
 	end
 end

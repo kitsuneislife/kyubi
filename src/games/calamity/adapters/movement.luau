@@ -332,9 +332,10 @@ return function(ctx)
 		return nextPos
 	end
 
-	function body.hold()
+	function body.hold(at)
 		local _, hrp = GameAdapter.getLocalCharacter()
 		if hrp then
+			if not teleport.pin then hrp.CFrame = hrp.CFrame.Rotation + vector(at) end
 			still(hrp)
 			softLand(0.45)
 		end

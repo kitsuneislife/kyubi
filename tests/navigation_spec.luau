@@ -420,6 +420,65 @@ test("a pocket under the ground holds the character, with or without a floor bel
 	end
 end)
 
+test("typing in mid-air holds the character there; the game taking it does not", function()
+	local world = newWorld()
+	world.sink = 40
+	world.run(pointGoal(600), 2)
+	local height = world.at.Y
+	eq(height > 15, true, "in the air")
+	world.view.typing = "a menu is open"
+	eq(world.run(pointGoal(600), 5).text, "Waiting: a menu is open")
+	eq(math.abs(world.at.Y - height) < 2, true, "height " .. world.at.Y)
+	eq(world.nav:isDriving("Farm"), true)
+	world.view.held = "something holds you"
+	world.run(pointGoal(600), 0.5)
+	eq(world.nav:isDriving("Farm"), false)
+	eq(world.at.Y < height - 10, true, "the game moves it")
+	world.view = { wantTeleport = false }
+	eq(world.run(pointGoal(600), 30, is("arrived")).status, "arrived")
+end)
+
+test("a barrier met in mid-air is waited for in the air", function()
+	local world = newWorld()
+	world.sink = 40
+	world.run(pointGoal(300), 2)
+	local at = world.at
+	local goal = pointGoal(300, { veils = { {
+		center = Route.point(200, 0, 0), right = Route.point(0, 0, 1), up = Route.point(0, 1, 0),
+		look = Route.point(1, 0, 0), half = Route.point(200, 200, 1),
+	} } })
+	eq(world.run(goal, 5).text, "Waiting: a barrier is in the way")
+	eq(at.Y - world.at.Y < 2, true, "height " .. world.at.Y)
+end)
+
+test("sinking while it waits does not start the wait again", function()
+	for _, sink in { 1, 2, 3.3 } do
+		local world = newWorld()
+		world.floor, world.sink = nil, sink
+		local result, seconds = world.run(pointGoal(100), 40, is("failed"))
+		eq(result.reason, "not_loaded")
+		eq(seconds < 14, true, "seconds " .. seconds)
+
+		world = newWorld()
+		world.sink = sink
+		result, seconds = world.run(pointGoal(100, {
+			kind = "prompt", height = 8, timeout = 5, find = function() return nil end,
+		}), 60, is("failed"))
+		eq(result.reason, "target_absent")
+		eq(seconds < 11, true, "seconds " .. seconds)
+	end
+end)
+
+test("the game moving the character while it is held is not undone", function()
+	local world = newWorld()
+	world.run(pointGoal(300), 2)
+	world.view.typing = "a menu is open"
+	world.run(pointGoal(300), 1)
+	world.at = Route.point(-500, 3, 0)
+	world.run(pointGoal(300), 1)
+	eq(world.at.X, -500)
+end)
+
 print(("navigation_spec: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("navigation_spec failed")
