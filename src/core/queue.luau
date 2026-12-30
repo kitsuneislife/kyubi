@@ -4,6 +4,7 @@
 -- steps `current`. Order and on/off are read through functions, so a goal or Reroll Farm
 -- can supply its own plan without editing the player's settings.
 
+local FAILED = "Its check failed, see the log"
 local MIN_DWELL = 1 -- seconds before a new pick may replace the last one (ARB-12)
 
 export type Entry = {
@@ -28,6 +29,8 @@ export type Options = {
 	clock: () -> number,
 	order: () -> { string }, -- entry ids, first runs first; missing ones go last
 	entries: { Entry },
+	-- A callback of an entry that failed, or of `order` (id "order"). Once until it works.
+	onError: ((id: string, err: any) -> ())?,
 }
 
 type Aside = { untilTime: number, reason: string }
@@ -38,6 +41,8 @@ type QueueData = {
 	_aside: { [string]: Aside },
 	_current: string?,
 	_switchedAt: number,
+	_order: { string }, -- the last one that could be read
+	_failing: { [string]: boolean }, -- callbacks that failed the last time
 }
 
 local Queue = {}
@@ -59,13 +64,32 @@ function Queue.new(options: Options): Queue
 		_aside = {},
 		_current = nil,
 		_switchedAt = -math.huge,
+		_order = {},
+		_failing = {},
 	}
 	return setmetatable(data, Queue)
 end
 
+-- Calls something of one entry. It reads the game and may fail, which must not cost the
+-- other entries their turn. Returns ok, then what it returned.
+function Queue._ask(self: Queue, id: string, what: string, fn: any, snapshot: any): (boolean, any, any)
+	local key = id .. "." .. what
+	local ok, value: any, extra: any = pcall(fn, snapshot)
+	local onError = self._options.onError
+	if not ok and not self._failing[key] and onError then
+		pcall(onError, id, value)
+	end
+	self._failing[key] = not ok
+	return ok, value, extra
+end
+
 function Queue._ordered(self: Queue): { Entry }
+	local read, order = self:_ask("order", "order", self._options.order, nil)
+	if read then
+		self._order = order
+	end
 	local list: { Entry }, seen: { [string]: boolean } = {}, {}
-	for _, id in self._options.order() do
+	for _, id in self._order do
 		local entry = self._byId[id]
 		if entry and not seen[id] then
 			seen[id] = true
@@ -89,21 +113,27 @@ function Queue._isAside(self: Queue, id: string): Aside?
 	return aside
 end
 
-function Queue._skipReason(self: Queue, entry: Entry, snapshot: any): string?
-	if not entry.enabled() then
+-- Why it cannot run, or nil; and whether it may go on if it is the current one.
+function Queue._skipReason(self: Queue, entry: Entry, snapshot: any): (string?, boolean)
+	local read, enabled = self:_ask(entry.id, "enabled", entry.enabled, nil)
+	if not read then
+		return FAILED, false
+	elseif not enabled then
 		self._aside[entry.id] = nil -- turning it off and on again is a fresh start
-		return "Off"
+		return "Off", false
 	end
 	local aside = self:_isAside(entry.id)
 	if aside then
 		local left = math.ceil(aside.untilTime - self._options.clock())
-		return `Set aside for {left} s: {aside.reason}`
+		return `Set aside for {left} s: {aside.reason}`, false
 	end
-	local ready, reason = entry.ready(snapshot)
-	if ready then
-		return nil
+	local checked, ready, reason = self:_ask(entry.id, "ready", entry.ready, snapshot)
+	if not checked then
+		return FAILED, true
+	elseif ready then
+		return nil, true
 	end
-	return if reason and reason ~= "" then reason else "Not ready yet"
+	return if reason and reason ~= "" then reason else "Not ready yet", true
 end
 
 -- Call once per frame, after the snapshot is taken.
@@ -115,10 +145,13 @@ function Queue.step(self: Queue, snapshot: any): Pick
 	local currentStays = false
 
 	for _, entry in self:_ordered() do
-		local reason = self:_skipReason(entry, snapshot)
-		if entry.id == previous and entry.enabled() and not self:_isAside(entry.id) then
+		local reason, mayStay = self:_skipReason(entry, snapshot)
+		if entry.id == previous and mayStay then
 			currentStays = now - self._switchedAt < MIN_DWELL
-				or (entry.busy ~= nil and entry.busy(snapshot))
+			if not currentStays and entry.busy then
+				local read, busy = self:_ask(entry.id, "busy", entry.busy, snapshot)
+				currentStays = read and busy == true
+			end
 		end
 		if reason then
 			table.insert(skipped, { id = entry.id, name = entry.name, reason = reason })
@@ -149,6 +182,9 @@ end
 function Queue.setAside(self: Queue, id: string, seconds: number, reason: string)
 	if not self._byId[id] then
 		error("unknown queue entry: " .. tostring(id), 2)
+	end
+	if seconds ~= seconds then
+		error("set aside for no number of seconds: " .. id, 2)
 	end
 	self._aside[id] = { untilTime = self._options.clock() + seconds, reason = reason }
 end

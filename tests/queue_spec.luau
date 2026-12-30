@@ -159,6 +159,67 @@ test("declaration mistakes are errors", function()
 	eq(pcall(Queue.new, { entries = { entry, entry } }), false)
 end)
 
+test("an entry whose check fails is skipped with a reason, the others run", function()
+	local world = { now = 100, broken = nil, errors = {} }
+	local function check(what, value)
+		return function()
+			if world.broken == what then
+				error(what .. " broke")
+			end
+			return value
+		end
+	end
+	local function yes()
+		return true
+	end
+	local queue = Queue.new({
+		clock = function()
+			return world.now
+		end,
+		order = function()
+			if world.broken == "order" then
+				error("order broke")
+			end
+			return { "a", "b" }
+		end,
+		entries = {
+			{ id = "a", name = "A", enabled = check("enabled", true), ready = check("ready", true), busy = check("busy", false) },
+			{ id = "b", name = "B", enabled = yes, ready = yes },
+		},
+		onError = function(id, err)
+			table.insert(world.errors, id .. ": " .. tostring(err))
+		end,
+	})
+	for index, what in { "enabled", "ready", "busy" } do
+		world.broken = nil
+		world.now += 2
+		queue:step("snap")
+		world.now += 2
+		eq(queue:step("snap").current, "a", what)
+		world.broken = what
+		world.now += 2
+		for _ = 1, 10 do
+			world.now += 0.125
+			local pick = queue:step("snap")
+			if what ~= "busy" then
+				eq(pick.current, "b", what)
+				eq(pick.skipped[1].reason, "Its check failed, see the log", what)
+			end
+		end
+		eq(#world.errors, index, "reported once: " .. what)
+		assert(string.find(world.errors[index], "a: .*" .. what .. " broke"), world.errors[index])
+	end
+	world.broken = "order"
+	world.now += 2
+	assert(queue:step("snap").current)
+	eq(world.errors[4] ~= nil and string.find(world.errors[4], "order broke", 1, true) ~= nil, true)
+end)
+
+test("a set aside without a real number of seconds is refused", function()
+	local world = setup()
+	eq(pcall(world.queue.setAside, world.queue, "boss", 0 / 0, "x"), false)
+end)
+
 print(string.format("queue_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("queue_spec failed", 0)
