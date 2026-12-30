@@ -190,9 +190,11 @@ return function(ctx)
 				return os.clock() - reachedAt >= SETTLE_SEC
 			end
 			reachedAt = nil
-			Movement.setFarmDriving(true)
-			Movement.stepTowardPoint(myChar, myHrp, pos + Vector3.new(0, 2.2, 0), S.move.tweenSpeed, dt, dist > 40 and 20 or 0)
-			kit.setStatus(("%s (%dm)"):format(label, math.floor(dist + 0.5)))
+			local _, text = Movement.farmTravel({
+				kind = "point", label = label, at = pos, reach = reach, height = 2.2,
+				lift = dist > 40 and 20 or 0, speed = S.move.tweenSpeed,
+			})
+			kit.setStatus(text)
 			return false
 		end
 
@@ -239,7 +241,7 @@ return function(ctx)
 			local who, pos = pickOffer(offers, now)
 			if not who then return false end
 			local name = StoryMod.People[who] and StoryMod.People[who].Name or who
-			if goTo(myChar, myHrp, pos, TALK_REACH, dt, "Quest from " .. name) then
+			if goTo(myChar, myHrp, pos, TALK_REACH, dt, name) then
 				kit.setStatus("Taking the quest from " .. name)
 				Side.talk(who, function(sent)
 					-- Accepted quests leave the offer list. No answer twice means it's locked for our grade
@@ -328,7 +330,7 @@ return function(ctx)
 			end)
 			if giver then
 				arrivedAt = nil
-				if goTo(myChar, myHrp, giver:GetPivot().Position, TALK_REACH, dt, "Asking the clan for work") then
+				if goTo(myChar, myHrp, giver:GetPivot().Position, TALK_REACH, dt, "the clan's representative") then
 					kit.setStatus("Asking the clan for work")
 					local id = giver:GetAttribute("Kaisen")
 					Side.askKaisen(id, chooseWork, function(picked)
@@ -348,7 +350,7 @@ return function(ctx)
 				postIndex, clanAt = 1, now + CLAN_AGAIN
 				return false
 			end
-			if goTo(myChar, myHrp, post, 60, dt, "Looking for the clan") then
+			if goTo(myChar, myHrp, post, 60, dt, "the clan's seat") then
 				arrivedAt = arrivedAt or now
 				kit.setStatus("Looking for someone from the clan")
 				if now - arrivedAt > 6 then -- they load in a few seconds after we arrive
@@ -460,7 +462,7 @@ return function(ctx)
 		end
 
 		local function askBroker(myChar, myHrp, dt, now, label)
-			if not goTo(myChar, myHrp, BROKER, 5, dt, label) or busy or now < nextTalkAt then return end
+			if not goTo(myChar, myHrp, BROKER, 5, dt, "Kagemura") or busy or now < nextTalkAt then return end
 			local prompt
 			for _, vendor in ipairs(CollectionService:GetTagged("BM_Vendor")) do -- area queries skip his body
 				if vendor:GetAttribute("Name") == "Kagemura" then prompt = vendor:FindFirstChild("StandingTalk", true) end
@@ -624,7 +626,7 @@ return function(ctx)
 				if m:GetAttribute("Shop") == shop and m:IsDescendantOf(Workspace) then keeper = m end
 			end
 			if not keeper then
-				if goTo(myChar, myHrp, pin, 12, dt, "Getting food") then
+				if goTo(myChar, myHrp, pin, 12, dt, "a place to eat") then
 					shopSince = shopSince or now
 					if now - shopSince > 8 then -- nobody behind the counter
 						shopSince = nil
@@ -635,7 +637,7 @@ return function(ctx)
 			end
 			shopSince = nil
 			local counter = keeper:GetPivot()
-			if goTo(myChar, myHrp, counter.Position + counter.LookVector * 5, 4, dt, "Getting food") then
+			if goTo(myChar, myHrp, counter.Position + counter.LookVector * 5, 4, dt, "a place to eat") then
 				local remote = kit.remote("FoodShop", "RemoteFunction")
 				if not remote then return false end
 				kit.setStatus("Buying food")
@@ -703,7 +705,7 @@ return function(ctx)
 				refuge = nil
 				return false
 			end
-			if goTo(myChar, myHrp, refuge, 30, dt, "Getting away") then rest(myChar, myHrp, ratio, now) end
+			if goTo(myChar, myHrp, refuge, 30, dt, "a safe place") then rest(myChar, myHrp, ratio, now) end
 			return true
 		end
 
@@ -766,7 +768,7 @@ return function(ctx)
 			local name = tostring(row.name or "the target")
 
 			if not held then
-				if goTo(myChar, myHrp, NOTICEBOARD, 8, dt, "Going to the noticeboard") and not busy then
+				if goTo(myChar, myHrp, NOTICEBOARD, 8, dt, "the noticeboard") and not busy then
 					kit.setStatus("Taking the poster of " .. name)
 					local remote = kit.remote("BountyTake", "RemoteFunction")
 					if not remote then return false, "No bounty remote" end
@@ -800,7 +802,7 @@ return function(ctx)
 			end
 			for _, entry in ipairs(journal.entries) do
 				if entry.Id == "bounty:taken:" .. row.key and type(entry.At) == "table" then
-					if goTo(myChar, myHrp, Vector3.new(entry.At[1], entry.At[2], entry.At[3]), 15, dt, "Tracking " .. name) then
+					if goTo(myChar, myHrp, Vector3.new(entry.At[1], entry.At[2], entry.At[3]), 15, dt, name) then
 						kit.setStatus("Looking around for " .. name)
 					end
 					return true

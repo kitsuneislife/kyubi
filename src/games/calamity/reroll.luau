@@ -223,7 +223,7 @@ return function(ctx)
 				if pivot and (pivot.Position - target).Magnitude < 40 then target = pivot.Position + pivot.LookVector * 5 break end
 			end
 			ctx.Automation.activeTask = "Reroll Farm"
-			if ctx.SideQuests.goTo(char, hrp, target, 5, dt, label) then
+			if ctx.SideQuests.goTo(char, hrp, target, 5, dt, "the weapon shop") then
 				kit.setStatus(label)
 				errandBusy = true
 				regTask(task.spawn(function()
