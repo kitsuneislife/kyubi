@@ -61,11 +61,9 @@ local function keys(value)
 	return table.concat(list, ",")
 end
 
-test("every setting has its place and is written for the player", function()
-	local pages = set({ "Farm", "Fight", "Travel", "See", "Setup" })
+test("every setting is written for the player", function()
 	local labels = {}
 	for _, e in schema.entries do
-		assert(pages[e.page] and e.section, e.id .. " has no place")
 		local _, words = string.gsub(e.label, "%S+", "")
 		assert(words <= 4, e.id .. " has a long label")
 		assert(string.find(e.desc, "%.$") and #e.desc <= 200, e.id .. " has an odd description")

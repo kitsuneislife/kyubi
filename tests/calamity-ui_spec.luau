@@ -16,16 +16,6 @@ end
 local function plan(values): string
 	return table.concat(GoalPlan.plan(getter(values)) or { "custom" }, " ")
 end
-local function sections(values): string
-	local titles = {}
-	local get = getter(values)
-	for _, item in Model.shown(model, Model.HOME, function(id) return Schema.status(model.settings, id, get).shown end) do
-		if item.section then
-			table.insert(titles, item.section)
-		end
-	end
-	return table.concat(titles, ", ")
-end
 local function eq(got, want)
 	assert(got == want, "got " .. tostring(got) .. ", want " .. tostring(want))
 end
@@ -50,9 +40,23 @@ eq(plan({ FarmGoal = "raid" }), "raid quests")
 eq(plan({ FarmGoal = "boss", FarmFiller = "none" }), "boss")
 eq(plan({ FarmGoal = "custom" }), "custom")
 
--- the Farm page shows the chosen goal and nothing of the others
-eq(sections({}), "")
-eq(sections({ FarmGoal = "raid" }), "Raids, Stat points, Pickups and food, Limits")
-eq(sections({ FarmGoal = "reroll" }), "Reroll, Stat points, Pickups and food, Limits")
+-- the reroll goal has no service, so nothing offers it
+assert(model.hidden.reroll and not model.tabOf.FarmRerollReincarnate)
+for _, tab in model.tabs do
+	assert(tab.goal ~= "reroll", "a tab offers the reroll goal")
+end
+
+-- every goal on offer has a tab, and what a goal runs links to a tab that exists
+for _, goal in Settings.schema.byId.FarmGoal.options do
+	local found = goal.key == Schema.OFF or model.hidden[goal.key]
+	for _, tab in model.tabs do
+		found = found or tab.goal == goal.key
+	end
+	assert(found, goal.key .. " has no tab")
+end
+
+-- "Fight while waiting" belongs to the job goal alone (M1)
+local waits = Settings.schema.byId.FarmJobWaitEnemies.shownFor
+assert(#waits == 1 and waits[1].id == "FarmGoal" and #waits[1].is == 1 and waits[1].is[1] == "job")
 
 print("calamity ui spec passed")
