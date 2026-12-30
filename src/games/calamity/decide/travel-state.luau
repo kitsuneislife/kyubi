@@ -56,7 +56,7 @@ export type Snapshot = {
 
 local RESOLVE_TIMEOUT = 3
 local STREAM_TIMEOUT = 8
-local FADE = 0.9 -- seconds the screen fades after a door (farm/missions.luau)
+local FADE = 0.9 -- seconds the screen fades after a door (old missions.luau)
 
 local TravelState = {}
 

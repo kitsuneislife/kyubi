@@ -44,7 +44,7 @@ local LEAD_MAX = 6 -- studs
 local EASE_IN = 0.25 -- seconds
 local EASE_OUT = 8 -- studs
 local EASE_FLOOR = 25 -- studs/s; the slowest speed today's stepper accepts
-local PROMPT_REACH_MAX = 4.2 -- studs (farm/missions.luau)
+local PROMPT_REACH_MAX = 4.2 -- studs (old missions.luau)
 local PROMPT_REACH_MIN = 3.2
 
 local Route = {}

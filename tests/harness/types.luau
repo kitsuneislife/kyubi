@@ -497,6 +497,13 @@ Types.RaycastParams = library("RaycastParams", {
 	new = record("RaycastParams", function()
 		local r = queryDefaults()
 		r.IgnoreWater = false
+		function r:AddToFilter(instances)
+			local list = table.clone(self.FilterDescendantsInstances)
+			for _, instance in if type(instances) == "table" then instances else { instances } do
+				table.insert(list, instance)
+			end
+			self.FilterDescendantsInstances = list
+		end
 		return r
 	end),
 })
