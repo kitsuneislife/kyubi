@@ -1,5 +1,12 @@
 -- Side quests.
 -- Over 800 lines: moved verbatim by the split (ARC-5 exception).
+local Places = require("./places")
+
+local function placeAt(id)
+	local at = (Places.get(id) :: any).fallback
+	return Vector3.new(at.X, at.Y, at.Z)
+end
+
 return function(ctx)
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,7 +42,7 @@ return function(ctx)
 		local LINE_SEC    = 0.45 -- time a player needs to click through one line
 		local SKIP_SEC    = 300  -- an offer that led nowhere
 		local CLAN_AGAIN  = 95   -- ClanWork.K.Again is 90
-		local CLAN_SEATS  = { Zenin = Vector3.new(942, 103, -665) } -- seen live on v1328
+		local CLAN_SEATS  = { Zenin = placeAt("clan-seat-zenin") }
 
 		local StoryMod, ClansMod
 		pcall(function() StoryMod = require(ReplicatedStorage.Titan.Story) end)
@@ -428,7 +435,7 @@ return function(ctx)
 
 		-- A new curse user has no map quests: Story/Pack_Finds opens them after one finished job.
 		-- Kagemura hands out drop, cleanup, collection, lift or hit at random, all as a chain of pins
-		local BROKER = Vector3.new(415, 16.5, -2495.5) -- in front of his table, seen live on v1328
+		local BROKER = placeAt("broker") -- in front of his table
 		local brokerTalk = nil
 		local promptScanAt, nearPrompt = 0, nil
 		do
@@ -735,7 +742,7 @@ return function(ctx)
 
 		local BountyMod
 		pcall(function() BountyMod = require(ReplicatedStorage.Titan.Bounty) end)
-		local NOTICEBOARD = Vector3.new(134.5, 0.2, 1177.5) -- Kagenuma, seen live on v1328
+		local NOTICEBOARD = placeAt("noticeboard-kagenuma")
 		local LOST_SEC    = 60
 		local searchingSince = nil
 

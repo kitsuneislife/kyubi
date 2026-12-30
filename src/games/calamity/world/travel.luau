@@ -1,4 +1,5 @@
 -- Destinations for Go There, boss timers and quest pins.
+local Places = require("../places")
 
 return function(ctx)
 	local scene = ctx.scene
@@ -30,6 +31,11 @@ return function(ctx)
 		local num = g:match("(%d)")
 		if num then return "G" .. num end
 		return g:upper()
+	end
+
+	local function placeAt(id)
+		local at = (Places.get(id) :: any).fallback
+		return Vector3.new(at.X, at.Y, at.Z)
 	end
 
 	local function followWorkspacePath(pathList)
@@ -143,7 +149,7 @@ return function(ctx)
 		end
 		do
 			local odaPos = followWorkspacePath({ "Map", "Setup", "CarPark", "Crowd", "Oda", "Head" })
-				or Vector3.new(786.8, 3.8, 1174.7)
+				or placeAt("fight-club")
 			addPoint(3, "[Fight Club] Oda", "Oda", "Fight Club Broker", odaPos, nil, true)
 		end
 
@@ -160,10 +166,10 @@ return function(ctx)
 		end
 		do
 			local tPos = followWorkspacePath({ "Map", "Setup", "Tailor", "Markers", "EntranceSouth" })
-				or Vector3.new(242.9, 0.25, 1204.7)
+				or placeAt("tailor-kagenuma")
 			addPoint(4, "[Tailor] Tsumugi (Main)", "Tsumugi", "Tailor Shop", tPos, nil, true)
-			addPoint(4, "[Bathhouse] Kagenuma", "Bathhouse (Kagenuma)", "Rest & Heal Bones", Vector3.new(84.2, 0.8, 798.4), nil, true)
-			addPoint(4, "[Bathhouse] Shimonuma", "Bathhouse (Shimonuma)", "Rest & Heal Bones", Vector3.new(796, 23.6, -1663.8), nil, true)
+			addPoint(4, "[Bathhouse] Kagenuma", "Bathhouse (Kagenuma)", "Rest & Heal Bones", placeAt("bathhouse-kagenuma"), nil, true)
+			addPoint(4, "[Bathhouse] Shimonuma", "Bathhouse (Shimonuma)", "Rest & Heal Bones", placeAt("bathhouse-shimonuma"), nil, true)
 		end
 
 		-- 4. Food Shops (Live FoodShop_Keeper + ReplicatedStorage.FoodShopPins)
