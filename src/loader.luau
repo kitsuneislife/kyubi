@@ -1,6 +1,6 @@
 --[[
 	Kyubi loader. Run it from an executor:
-		loadstring(game:HttpGet("https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/dist/loader.luau"))()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/calamity"))()
 
 	Contract
 	- Base URL: getgenv().KyubiBaseUrl, default DEFAULT_BASE (must end with "/").
@@ -23,7 +23,7 @@
 
 local DEFAULT_BASE = "https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/"
 local DEV_PREFIX = "kyubi/"
-local LOADER_PATH = "dist/loader.luau"
+local LOADER_PATH = "calamity"
 local MANIFEST_PATH = "dist/manifest.json"
 local CORE_PATH = "dist/core.luau"
 local BUILD_PATTERN = "^%-%- kyubi%-build: ([%w%._%-]+)"

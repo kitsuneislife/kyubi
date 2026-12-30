@@ -117,7 +117,7 @@ test("success loads core then the game and queues a reload", function()
 	assert(h.gets[2] == "dist/core.luau" and h.gets[3] == "dist/games/calamity.luau")
 	assert(#h.notes == 0)
 	assert(h.genv.KyubiLoaded == true)
-	assert(h.queued and string.find(h.queued, "dist/loader.luau", 1, true), "no teleport reload")
+	assert(h.queued and string.find(h.queued, "calamity", 1, true), "no teleport reload")
 end)
 
 test("HTTP failure then success retries once", function()
@@ -224,7 +224,7 @@ test("base URL override is used and kept for teleport", function()
 	local base = "https://example.com/fork/"
 	local h = makeHost({ base = base, genv = { KyubiBaseUrl = "https://example.com/fork" } })
 	assert(Loader.run(h))
-	assert(string.find(h.queued, base .. "dist/loader.luau", 1, true), h.queued)
+	assert(string.find(h.queued, base .. "calamity", 1, true), h.queued)
 end)
 
 print(string.format("loader_spec: %d passed, %d failed", passed, failed))
