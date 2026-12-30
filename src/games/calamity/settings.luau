@@ -67,7 +67,7 @@ section("Farm", "Goal", {
 		type = "choice",
 		default = Schema.OFF,
 		label = "Goal",
-		desc = "What your character works on. Only this choice starts the farm.",
+		desc = "What your character works on. Press Start to begin.",
 		options = {
 			option(Schema.OFF, "Off", nil, "You play. Nothing runs by itself."),
 			option("level", "Level up", nil, "Side quests, phone jobs and nearby enemies."),
@@ -974,8 +974,8 @@ section("Setup", "Safety", {
 		id = "UiAutoReexec",
 		type = "toggle",
 		default = false,
-		label = "Reload after teleport",
-		desc = "Loads kyubi again when you change server. Raids always do this.",
+		label = "Resume after server switch",
+		desc = "Your farm carries on in the new server. Raids always do.",
 	},
 })
 
