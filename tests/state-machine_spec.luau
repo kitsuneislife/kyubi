@@ -223,7 +223,7 @@ test("paused time does not count and nothing runs", function()
 	eq(world.run(0.875).phase, "paused")
 	eq(world.run(29.875).phase, "running")
 	eq(world.run(0.5).phase, "retrying")
-	eq(count(world.log, "enter Travel"), 1, "resuming the same state does not enter it twice")
+	eq(count(world.log, "enter Travel"), 2, "what enter began with the old lease is dead")
 end)
 
 test("after a pause it asks the game where it stands", function()
@@ -328,6 +328,435 @@ test("a callback may stop the machine", function()
 		eq(world.run(0.25).phase, "off", hook)
 		eq(world.arb:holderOf("move"), nil, hook)
 	end
+end)
+
+-- Loses `move` to Defense for a moment and gets it back.
+local function interrupt(world, seconds)
+	for _ = 1, seconds / 0.125 do
+		world.arb:claim({ owner = "Defense", rung = Ladder.DEFENSE, need = { "move" }, reason = "Defending" })
+		world.run(0.125)
+	end
+	world.arb:release("Defense")
+end
+
+test("after a pause, enter runs again with the new lease and the time goes on", function()
+	local leases = {}
+	local world, machine = setup(function(def, world)
+		def.states.Travel.enter = function(_, _, lease)
+			table.insert(leases, lease)
+		end
+		def.states.Travel.step = function(_, _, _, lease)
+			eq(lease, leases[#leases], "step and enter get the same lease")
+			eq(world.arb:isValid(lease, "move"), true)
+		end
+	end)
+	machine:start()
+	world.run(30.125)
+	interrupt(world, 0.5)
+	eq(world.run(1.125).phase, "running")
+	eq(#leases, 2)
+	assert(leases[1] ~= leases[2])
+	eq(world.run(29.625).phase, "running")
+	eq(world.run(0.125).phase, "retrying", "the pause did not restart the timeout")
+	eq(count(world.log, "exit Travel:it took too long"), 1)
+end)
+
+test("a long frame that ends the lease counts as a pause: derive, then enter", function()
+	for _, frameStart in { true, false } do -- with and without arb:step() at the start of a frame
+		local derived = 0
+		local world, machine = setup(function(def)
+			def.derive = function(_, snapshot)
+				derived += 1
+				return if snapshot.distance < 10 then "Fight" else "Travel"
+			end
+		end)
+		local function frame(seconds)
+			world.now += seconds
+			if frameStart then
+				world.arb:step()
+			end
+			return machine:step(world.snap, seconds)
+		end
+		machine:start()
+		frame(0.125)
+		eq(derived, 1)
+		frame(0.375)
+		eq(derived, 2)
+		eq(count(world.log, "enter Travel"), 2)
+		eq(count(world.log, "lost all"), 1)
+		frame(0.125)
+		eq(derived, 2)
+		world.snap.distance = 5
+		eq(frame(0.375).state, "Fight")
+		eq(count(world.log, "enter Travel"), 2, "it does not enter a state the game has left")
+		eq(count(world.log, "enter Fight"), 1)
+	end
+end)
+
+test("a checkpoint the game put us in does not forgive failures", function()
+	local world, machine = setup(function(def)
+		def.states.Fight.checkpoint = true
+		def.derive = function()
+			return "Fight"
+		end
+	end)
+	world.snap.broken = true
+	machine:start()
+	world.run(22.5)
+	eq(machine:status().phase, "setAside")
+	eq(count(world.log, "enter Fight"), 4)
+end)
+
+test("exit runs for a state whose enter failed, and enter is tried again", function()
+	local tries = 0
+	local world, machine = setup(function(def)
+		def.states.Travel.enter = function()
+			tries += 1
+			if tries < 3 then
+				error("no root")
+			end
+		end
+	end)
+	machine:start()
+	eq(pcall(world.run, 0.125), false)
+	eq(pcall(world.run, 0.125), false)
+	eq(world.run(0.25).phase, "running")
+	eq(tries, 3)
+	machine:stop()
+	eq(count(world.log, "exit Travel:turned off"), 1)
+
+	tries = 0
+	machine:start()
+	eq(pcall(world.run, 0.125), false)
+	machine:stop()
+	eq(count(world.log, "exit Travel:turned off"), 2, "stopped after a failed enter")
+end)
+
+test("exit runs when enter itself stops the machine", function()
+	local world, machine = setup(function(def, world)
+		def.states.Travel.enter = function()
+			world.machine:stop()
+		end
+	end)
+	machine:start()
+	world.run(0.25)
+	eq(count(world.log, "exit Travel:turned off"), 1)
+	eq(world.arb:holderOf("move"), nil)
+end)
+
+test("a text that fails does not keep exit from running or hide the end", function()
+	for _, target in { "Fight", "Done" } do
+		local world, machine = setup(function(def)
+			def.states[target].text = function(snapshot)
+				return snapshot.boss.Name
+			end
+			def.next = function()
+				return target, "go"
+			end
+		end)
+		machine:start()
+		eq(pcall(world.run, 0.125), false, target)
+		eq(count(world.log, "exit Travel:go"), 1, target)
+		eq(machine:status().state, target)
+		if target == "Done" then
+			eq(world.run(0.125).phase, "done")
+			eq(world.arb:holderOf("move"), nil)
+		end
+	end
+end)
+
+test("an exit that fails does not hide the end either", function()
+	local world, machine = setup(function(def)
+		def.states.Travel.exit = function()
+			error("boom")
+		end
+		def.next = function()
+			return "Done"
+		end
+	end)
+	machine:start()
+	eq(pcall(world.run, 0.125), false)
+	eq(world.run(0.125).phase, "done")
+	eq(world.run(0.125).text, "Boss beaten")
+end)
+
+test("an exit may stop the machine", function()
+	local world, machine = setup(function(def, world)
+		def.states.Travel.exit = function()
+			world.machine:stop()
+		end
+	end)
+	machine:start()
+	world.snap.distance = 5
+	eq(world.run(0.25).phase, "off")
+	eq(world.run(0.25).text, "Off")
+	eq(world.arb:holderOf("move"), nil)
+end)
+
+-- Runs Travel with a progress reading per second and returns the status after them.
+local function progress(change, readings)
+	local levels = 0
+	local world, machine = setup(function(def)
+		local travel = def.states.Travel
+		travel.timeout, travel.progressStep = 600, 2.5
+		travel.progress = function(snapshot)
+			return snapshot.distance
+		end
+		travel.onStall = function()
+			levels += 1
+		end
+		if change then
+			change(travel)
+		end
+	end)
+	machine:start()
+	local status
+	for _, reading in readings do
+		world.snap.distance = reading
+		status = world.run(1)
+	end
+	return status, levels, world
+end
+
+local function readings(count, fn)
+	local list = {}
+	for index = 1, count do
+		list[index] = fn(index)
+	end
+	return list
+end
+
+test("progress has a direction: away or back and forth is standing still", function()
+	local function down(travel)
+		travel.progressTo = "down"
+	end
+	local function up(travel)
+		travel.progressTo = "up"
+	end
+	local away = readings(16, function(index)
+		return 100 + index * 3
+	end)
+	local closer = readings(16, function(index)
+		return 100 - index * 3
+	end)
+	local swinging = readings(18, function(index)
+		return 100 + index % 2 * 3
+	end)
+	eq(progress(down, away).phase, "retrying")
+	eq(progress(down, swinging).phase, "retrying")
+	eq(progress(down, closer).phase, "running")
+	eq(progress(up, closer).phase, "retrying")
+	eq(progress(up, away).phase, "running")
+	eq(progress(nil, swinging).phase, "running", "any change counts when no direction is given")
+	eq(pcall(setup, function(def)
+		def.states.Travel.progressTo = "sideways"
+	end), false)
+end)
+
+test("a reading that is not a number is no reading", function()
+	local list = readings(20, function(index)
+		return if index < 3 then 0 / 0 else 100 - index * 3
+	end)
+	local status, levels = progress(nil, list)
+	eq(status.phase, "running")
+	eq(levels, 0)
+end)
+
+test("after a pause progress is measured from where it goes on", function()
+	local _, levels, world = progress(function(travel)
+		travel.progressTo = "down"
+	end, { 50 })
+	interrupt(world, 0.5)
+	world.snap.distance = 200
+	world.run(1)
+	for _ = 1, 30 do
+		world.snap.distance -= 3
+		eq(world.run(1).phase, "running")
+	end
+	eq(levels, 0)
+end)
+
+-- A fight that belongs to its caller, as combat does for a boss farm, a raid or a job.
+local function withFight(change)
+	local world, caller
+	local function note(text)
+		return function()
+			table.insert(world.log, text)
+		end
+	end
+	local fight = {
+		name = "Combat",
+		rung = Ladder.ACTIVITY,
+		initial = "Approach",
+		setAside = "Failed",
+		states = {
+			Approach = {
+				text = "Closing in",
+				timeout = 5,
+				onTimeout = Machine.RETRY,
+				need = { "move" },
+				enter = note("enter Approach"),
+				exit = note("exit Approach"),
+			},
+			Hit = { text = "Hitting", timeout = 5, onTimeout = Machine.RETRY, need = { "attack" }, enter = note("enter Hit"), exit = note("exit Hit") },
+			Failed = { terminal = "setAside", text = "Gave up" },
+			Won = { terminal = "done", text = "Won" },
+		},
+		next = function(state, snapshot)
+			if snapshot.hp <= 0 then
+				return "Won"
+			end
+			return if state == "Approach" and snapshot.close then "Hit" else nil
+		end,
+		onLost = note("fight lost"),
+	}
+	world, caller = setup(function(def, made)
+		def.initial = "Fight"
+		def.states.Fight.text = function(_, ctx)
+			return if ctx.fight then ctx.fight:status().text else "Fighting"
+		end
+		def.states.Fight.enter = function(ctx)
+			ctx.fight:start()
+		end
+		def.states.Fight.step = function(ctx, snapshot, dt, lease)
+			ctx.fight:step(snapshot, dt, lease)
+		end
+		def.states.Fight.exit = function(ctx)
+			ctx.fight:stop()
+		end
+		def.onLost = function(ctx, lost)
+			ctx.fight:lose(lost)
+		end
+		if change then
+			change(def, made)
+		end
+	end)
+	world.fight = Machine.new(fight, world.arb, world)
+	return world, caller
+end
+
+test("a fight runs under its caller's lease, and ends with it", function()
+	local world, caller = withFight()
+	caller:start()
+	world.run(0.25)
+	eq(world.fight:status().phase, "running")
+	eq(world.arb:holderOf("move").owner, "Boss farm")
+	eq(world.arb:status().text, "Closing in")
+	world.snap.close = true
+	world.run(0.25)
+	eq(world.fight:status().state, "Hit")
+	world.snap.hp = 0
+	eq(world.run(0.25).phase, "done")
+	eq(count(world.log, "exit Hit"), 1)
+	eq(world.fight:status().phase, "off")
+	eq(world.arb:holderOf("move"), nil)
+end)
+
+test("a caller that is paused pauses its fight, which enters again after it", function()
+	local world, caller = withFight()
+	caller:start()
+	world.run(3)
+	interrupt(world, 4)
+	eq(count(world.log, "fight lost"), 1)
+	eq(count(world.log, "enter Approach"), 1)
+	eq(world.run(1.5).phase, "running")
+	eq(world.fight:status().phase, "running", "four seconds of defense are not its time")
+	eq(count(world.log, "enter Approach"), 2)
+	caller:stop()
+	eq(count(world.log, "exit Approach"), 1)
+end)
+
+test("a wanted resource of the caller that its fight needs pauses only the fight", function()
+	local world, caller = withFight()
+	world.snap.close = true
+	caller:start()
+	world.run(0.5)
+	for _ = 1, 8 do
+		world.arb:claim({ owner = "Parry", rung = Ladder.DEFENSE, need = { "attack" }, reason = "Defending" })
+		eq(world.run(0.125).phase, "running")
+	end
+	eq(world.fight:status().text, "Paused: Defending")
+	eq(count(world.log, "fight lost"), 1)
+	eq(count(world.log, "enter Hit"), 1)
+	world.arb:release("Parry")
+	world.run(0.25)
+	eq(world.fight:status().phase, "running")
+	eq(count(world.log, "enter Hit"), 2)
+end)
+
+test("a fight says what its caller does not hold", function()
+	local world, caller = withFight(function(def)
+		def.states.Fight.want = nil
+	end)
+	world.snap.close = true
+	caller:start()
+	world.run(0.5)
+	eq(world.fight:status().text, "Paused: Boss farm does not hold attack")
+end)
+
+test("a cooldown that is no real wait is ignored", function()
+	for _, cooldown in { 0, -5, 0 / 0, math.huge } do
+		local world, machine = setup(function(def)
+			def.cooldown = function()
+				return cooldown
+			end
+		end)
+		machine:start()
+		world.snap.broken = true
+		eq(world.run(0.125).phase, "retrying", cooldown)
+	end
+end)
+
+test("stopped while its claim tells the losers, it holds nothing", function()
+	local world, machine = setup()
+	world.arb:claim({
+		owner = "Idle",
+		rung = Ladder.IDLE,
+		need = { "move" },
+		reason = "Idle",
+		onLost = function()
+			machine:stop()
+		end,
+	})
+	machine:start()
+	eq(world.run(0.125).phase, "off")
+	eq(world.arb:holderOf("move"), nil)
+end)
+
+test("while the gate is closed no callback runs", function()
+	local derived = 0
+	local world, machine = setup(function(def)
+		def.derive = function()
+			derived += 1
+			return "Fight"
+		end
+	end)
+	machine:start()
+	world.open = false
+	world.run(1)
+	eq(derived, 0)
+	world.open = true
+	eq(world.run(0.125).state, "Fight")
+end)
+
+test("an empty text shows the state's name", function()
+	local world, machine = setup(function(def)
+		def.states.Travel.text = function()
+			return ""
+		end
+	end)
+	machine:start()
+	eq(world.run(0.25).text, "Travel")
+end)
+
+test("a frame without a real length does not break the clock", function()
+	local world, machine = setup()
+	machine:start()
+	world.run(0.125)
+	for _, dt in { 0 / 0, -5, math.huge } do
+		eq(machine:step(world.snap, dt).phase, "running", dt)
+	end
+	eq(world.run(60).phase, "retrying")
 end)
 
 print(string.format("state-machine_spec: %d passed, %d failed", passed, failed))

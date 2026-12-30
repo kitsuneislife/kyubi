@@ -337,6 +337,39 @@ test("migration 0 to 1 turns labels into keys and leaves the rest alone", functi
 	eq(old.Boss, "Sukuna (old)", "the input is not changed")
 end)
 
+test("a toggle that needs a conflict's loser has no effect", function()
+	local shape = Schema.new({
+		entry("toggle", false, { id = "A" }),
+		entry("toggle", false, { id = "B", conflicts = { { id = "A", winner = "A", text = "A wins" } } }),
+		entry("toggle", false, { id = "C", needs = { "B" } }),
+	})
+	local on = { A = true, B = true, C = true }
+	local function status(id)
+		return Schema.status(shape, id, function(key)
+			return on[key]
+		end)
+	end
+	eq(status("C").effective, false)
+	eq(status("C").text, "A wins")
+	eq(status("C").enabled, true)
+	on.A = false
+	eq(status("C").effective, true)
+end)
+
+test("two entries that name opposite winners are refused", function()
+	eq(pcall(Schema.new, {
+		entry("toggle", false, { id = "A", conflicts = { { id = "B", winner = "A", text = "x" } } }),
+		entry("toggle", false, { id = "B", conflicts = { { id = "A", winner = "B", text = "y" } } }),
+	}), false)
+end)
+
+test("a key as long as a file is not a key", function()
+	local long = string.rep("a", 100000)
+	eq(select(2, Schema.validate(entry("key", "K"), long)) ~= nil, true)
+	local dynamic = entry("set", {}, { options = OPTIONS, dynamic = true })
+	eq(next((Schema.validate(dynamic, { long }))), nil)
+end)
+
 print(string.format("settings-schema_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("settings-schema_spec failed", 0)

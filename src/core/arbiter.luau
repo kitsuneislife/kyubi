@@ -45,6 +45,7 @@ export type Lease = {
 	held: { [string]: boolean },
 	expiresAt: number,
 	endedAt: number?,
+	leftAt: { [string]: number }, -- when it let go of a resource it had
 	onLost: ((lost: Lost) -> ())?,
 	order: number,
 }
@@ -60,20 +61,26 @@ export type Status = {
 
 export type Options = {
 	clock: () -> number,
-	gate: () -> (boolean, string?), -- open, and the reason when closed
-	onError: ((owner: string, err: any) -> ())?, -- an onLost that failed or yielded
+	-- Open, and the reason when closed. A gate that throws is closed. It must not call the
+	-- arbiter: every call asks the gate, so that would never end.
+	gate: () -> (boolean, string?),
+	-- An onLost that failed or yielded; or owner "Gate", once until the gate works again.
+	onError: ((owner: string, err: any) -> ())?,
 }
 
 type Event = { lease: Lease, lost: Lost }
 type Waiting = { waiter: Waiter, expiresAt: number }
+-- Why an activity is paused: `winner` took these needed resources; nil means the gate.
+type Block = { winner: Lease, resources: { [string]: boolean }? }
 
 type ArbiterData = {
 	_options: Options,
 	_leases: { [string]: Lease }, -- by owner
 	_holders: { [string]: Lease }, -- by resource
-	_winners: { [string]: Lease }, -- who last pre-empted each paused activity
+	_blocks: { [string]: Block }, -- by paused activity
 	_waiting: { [string]: Waiting },
 	_gate: Lease?, -- set while the gate is closed
+	_gateFailed: boolean,
 	_order: number,
 }
 
@@ -132,9 +139,10 @@ function Arbiter.new(options: Options): Arbiter
 		_options = options,
 		_leases = {},
 		_holders = {},
-		_winners = {},
+		_blocks = {},
 		_waiting = {},
 		_gate = nil,
+		_gateFailed = false,
 		_order = 0,
 	}
 	return setmetatable(data, Arbiter)
@@ -153,7 +161,7 @@ function Arbiter._notify(self: Arbiter, events: { Event })
 			end
 			local onError = self._options.onError
 			if not ok and onError then
-				onError(event.lease.owner, err)
+				pcall(onError, event.lease.owner, err) -- nor may a broken reporter
 			end
 		end
 	end
@@ -166,12 +174,27 @@ function Arbiter._drop(self: Arbiter, lease: Lease, endedAt: number): { string }
 		if lease.held[resource] then
 			table.insert(resources, resource)
 			self._holders[resource] = nil
+			lease.leftAt[resource] = endedAt
 		end
 	end
 	lease.held = {}
 	lease.endedAt = endedAt
 	self._leases[lease.owner] = nil
 	return resources
+end
+
+-- Asks the gate, which reads a character that may be half gone.
+function Arbiter._readGate(self: Arbiter): (boolean, string?)
+	local ok, open: any, reason: string? = pcall(self._options.gate)
+	local onError = self._options.onError
+	if not ok and not self._gateFailed and onError then
+		pcall(onError, GATE_OWNER, open)
+	end
+	self._gateFailed = not ok
+	if not ok then
+		return false, nil
+	end
+	return open, reason
 end
 
 -- Ends expired leases and applies the gate. Every public call runs it; also call it once
@@ -192,7 +215,7 @@ function Arbiter.step(self: Arbiter)
 		end
 	end
 
-	local open, reason = self._options.gate()
+	local open, reason = self:_readGate()
 	if open then
 		local gate = self._gate
 		if gate then
@@ -210,6 +233,7 @@ function Arbiter.step(self: Arbiter)
 				held = {},
 				expiresAt = math.huge,
 				endedAt = nil,
+				leftAt = {},
 				onLost = nil,
 				order = 0,
 			}
@@ -223,7 +247,7 @@ function Arbiter.step(self: Arbiter)
 				winner = describe(gate),
 			}
 			if lease.rung == Ladder.ACTIVITY then
-				self._winners[lease.owner] = gate
+				self._blocks[lease.owner] = { winner = gate, resources = nil }
 			end
 			table.insert(events, { lease = lease, lost = lost })
 		end
@@ -232,10 +256,35 @@ function Arbiter.step(self: Arbiter)
 	self:_notify(events)
 end
 
+-- When the reason to pause a claim for these resources ended: nil while it lasts, and
+-- -math.huge when the block is not about any of them.
+local function blockEnd(block: Block, need: { string }): number?
+	local winner, resources = block.winner, block.resources
+	if not resources then
+		return winner.endedAt
+	end
+	local latest = -math.huge
+	for _, resource in need do
+		if resources[resource] then
+			if winner.held[resource] then
+				return nil
+			end
+			latest = math.max(latest, winner.leftAt[resource] or latest)
+		end
+	end
+	return latest
+end
+
 function Arbiter._refuse(self: Arbiter, claim: Claim, blocker: Lease, resource: string?): Holder
 	-- A paused activity waits for whoever blocks it now, not only for its first winner.
-	if self._winners[claim.owner] and Ladder.outranks(blocker.rung, claim.rung) then
-		self._winners[claim.owner] = blocker
+	if self._blocks[claim.owner] and blocker.rung == Ladder.GATE then
+		self._blocks[claim.owner] = { winner = blocker, resources = nil }
+	elseif self._blocks[claim.owner] and resource and Ladder.outranks(blocker.rung, claim.rung) then
+		local resources: { [string]: boolean } = {}
+		for _, needed in claim.need do
+			resources[needed] = blocker.held[needed]
+		end
+		self._blocks[claim.owner] = { winner = blocker, resources = resources }
 	end
 	self._waiting[claim.owner] = {
 		waiter = {
@@ -259,11 +308,11 @@ function Arbiter._findBlocker(self: Arbiter, claim: Claim): (Lease?, string?)
 			return holder, resource
 		end
 	end
-	local winner = self._winners[claim.owner]
-	if winner and claim.rung == Ladder.ACTIVITY and not self._leases[claim.owner] then
-		local endedAt = winner.endedAt
+	local block = self._blocks[claim.owner]
+	if block and claim.rung == Ladder.ACTIVITY then
+		local endedAt = blockEnd(block, claim.need)
 		if endedAt == nil or self._options.clock() - endedAt < RESUME_DELAY then
-			return winner, nil
+			return block.winner, nil
 		end
 	end
 	return nil, nil
@@ -274,20 +323,23 @@ function Arbiter._evict(self: Arbiter, claim: Claim, winner: Lease, resources: {
 	local events: { Event } = {}
 	for _, lease in sortedLeases(self._leases) do
 		if lease.owner ~= claim.owner then
-			local taken: { string }, fatal = {}, false
+			local taken: { string } = {}
+			local needed: { [string]: boolean } = {}
 			for _, resource in Ladder.RESOURCES do
 				if resources[resource] and lease.held[resource] then
 					table.insert(taken, resource)
-					fatal = fatal or lease.need[resource] == true
+					needed[resource] = lease.need[resource]
 				end
 			end
+			local fatal = next(needed) ~= nil
 			if fatal then
 				taken = self:_drop(lease, self._options.clock())
 				if lease.rung == Ladder.ACTIVITY then
-					self._winners[lease.owner] = winner
+					self._blocks[lease.owner] = { winner = winner, resources = needed }
 				end
 			else
 				for _, resource in taken do
+					lease.leftAt[resource] = self._options.clock()
 					lease.held[resource] = nil
 					self._holders[resource] = nil
 				end
@@ -302,7 +354,8 @@ function Arbiter._evict(self: Arbiter, claim: Claim, winner: Lease, resources: {
 	return events
 end
 
--- Grants or renews. Returns the lease, or nil and who is in the way.
+-- Grants or renews. Returns the lease, or nil and who is in the way (nil when this owner
+-- itself let go meanwhile).
 function Arbiter.claim(self: Arbiter, claim: Claim): (Lease?, Holder?)
 	checkClaim(claim)
 	self:step()
@@ -328,6 +381,9 @@ function Arbiter.claim(self: Arbiter, claim: Claim): (Lease?, Holder?)
 	if current then
 		for resource in current.held do
 			self._holders[resource] = nil
+			if not granted[resource] then
+				current.leftAt[resource] = self._options.clock()
+			end
 		end
 	else
 		self._order += 1
@@ -342,6 +398,7 @@ function Arbiter.claim(self: Arbiter, claim: Claim): (Lease?, Holder?)
 			held = granted,
 			expiresAt = 0,
 			endedAt = nil,
+			leftAt = {},
 			onLost = nil,
 			order = self._order,
 		}
@@ -357,10 +414,18 @@ function Arbiter.claim(self: Arbiter, claim: Claim): (Lease?, Holder?)
 	for resource in granted do
 		self._holders[resource] = lease
 	end
-	self._winners[claim.owner] = nil
+	local block = self._blocks[claim.owner]
+	if block and blockEnd(block, claim.need) ~= -math.huge then
+		self._blocks[claim.owner] = nil -- it is back; other work does not end the pause
+	end
 	self._waiting[claim.owner] = nil
 
 	self:_notify(events)
+	if self._leases[claim.owner] ~= lease then
+		-- a loser took it back, or this owner let go, while it was being told
+		local taker, resource = self:_findBlocker(claim)
+		return nil, if taker then self:_refuse(claim, taker, resource) else nil
+	end
 	return lease, nil
 end
 

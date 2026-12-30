@@ -71,7 +71,7 @@ local function machine(text)
 			if world.writeFails then
 				error("disk full")
 			end
-			world.writes += 1
+			world.writes += if path == PATH then 1 else 0
 			world.disk[path] = body
 		end,
 	}
@@ -177,7 +177,7 @@ test("bad values are corrected and reported", function()
 		values = { FarmDistance = 0 / 0, BossFarmEnabled = "yes", Bosses = 5, Queue = { "gone" } },
 	}))
 	local store, report = world.open()
-	eq(table.concat(report.adjusted, ","), "BossFarmEnabled,Bosses,FarmDistance,Queue")
+	eq(table.concat(report.adjusted, ","), "BossFarmEnabled,Bosses,FarmDistance")
 	assert(report.message)
 	eq(store:get("FarmDistance"), 5)
 	eq(store:get("BossFarmEnabled"), false)
@@ -377,6 +377,106 @@ test("numbers that follow each other are repaired on load and move together", fu
 	end)
 	store:set("Back", 50)
 	eq(table.concat(heard, ","), "30/50")
+end)
+
+test("a failing onError does not escape set", function()
+	local store = machine().open(function(options)
+		options.onError = function()
+			error("no log")
+		end
+	end)
+	local heard = 0
+	store:onChanged("FarmDistance", function()
+		error("broken row")
+	end)
+	store:onChanged("FarmDistance", function(value)
+		heard = value
+	end)
+	eq(store:set("FarmDistance", 9), 9)
+	eq(heard, 9)
+end)
+
+test("an order keeps the place of keys this version does not know", function()
+	local world = machine(json.encode({ schema = 1, values = { Queue = { "gojo", "jogo", "choso", "sukuna", "yuta" } } }))
+	local store, report = world.open()
+	eq(#report.adjusted, 0)
+	eq(table.concat(store:get("Queue"), ","), "jogo,sukuna")
+	local function saved()
+		store:save()
+		return table.concat(json.decode(world.disk[PATH]).values.Queue, ",")
+	end
+	eq(saved(), "gojo,jogo,choso,sukuna,yuta")
+	store:set("Queue", { "sukuna", "jogo" })
+	eq(saved(), "gojo,sukuna,yuta,jogo,choso")
+	store:set("FarmDistance", 9)
+	eq(table.concat(world.open():get("Queue"), ","), "sukuna,jogo")
+end)
+
+test("a listener stopped by an earlier one is not called", function()
+	local store = machine().open()
+	local stop
+	store:onChanged("FarmDistance", function()
+		stop()
+	end)
+	local heard = 0
+	stop = store:onChanged("FarmDistance", function()
+		heard += 1
+	end)
+	store:set("FarmDistance", 9)
+	eq(heard, 0)
+end)
+
+test("an executor that lacks one file function saves nothing and says so", function()
+	for _, name in { "exists", "read", "write" } do
+		local world = machine()
+		world.files[name] = nil
+		local _, report = world.open()
+		eq(report.status, "locked", name)
+		assert(report.message, name)
+	end
+end)
+
+test("a write that did not arrive counts as failed", function()
+	local world = machine()
+	local store = world.open()
+	store:set("FarmDistance", 9)
+	local write = world.files.write
+	world.files.write = function(path)
+		world.disk[path] = ""
+	end
+	eq(store:save(), false)
+	world.files.write = write
+	world.now += 1.5
+	eq(store:step(), true)
+	eq(world.open():get("FarmDistance"), 9)
+end)
+
+test("a file cut off in the middle falls back to the last good copy", function()
+	local world = machine()
+	local store = world.open()
+	store:set("FarmDistance", 9)
+	eq(store:save(), true)
+	world.disk[PATH] = "{ half"
+	local again, report = world.open()
+	eq(report.status, "recovered")
+	assert(string.find(report.message, "last good copy", 1, true), report.message)
+	eq(again:get("FarmDistance"), 9)
+	eq(world.disk["KyubiCalamity.corrupt.json"], "{ half")
+	eq(json.decode(world.disk[PATH]).values.FarmDistance, 9)
+	world.disk[PATH] = nil
+	local fresh, new = world.open()
+	eq(new.status, "new", "a deleted file is the player starting over")
+	eq(fresh:get("FarmDistance"), 5)
+end)
+
+test("a document of something else is not the old format", function()
+	for index, document in { { 1, 2, 3 }, { hello = "world" } } do
+		local world = machine(json.encode(document))
+		local _, report = world.open()
+		eq(report.status, "recovered", index)
+	end
+	local _, report = machine(json.encode({})).open()
+	eq(report.status, "migrated")
 end)
 
 print(string.format("settings-store_spec: %d passed, %d failed", passed, failed))

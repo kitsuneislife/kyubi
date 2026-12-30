@@ -40,25 +40,13 @@ local function knownBug(name: string, reason: string, message: string, fn: () ->
 	end
 end
 
--- Known bugs that every scenario meets; each has its own knownBug() below.
-local KNOWN_UNKNOWN = { ["global JournalMod"] = true }
-local OVERLAYS = { "CalamityThreatHud", "CalamityChamsFolder", "CalamityEspOverlay", "CalamityQuestOverlay", "CalamityQuestWorld" }
-local LIGHTING = { "property: Lighting." }
-local LOOPS = { "task.wait(AntiAfk.BackupInterval)" }
-local KNOWN_LEFTOVER = {}
-for _, parts in { OVERLAYS, LIGHTING, LOOPS } do
-	table.move(parts, 1, #parts, #KNOWN_LEFTOVER + 1, KNOWN_LEFTOVER)
-end
-
 local function clean(s, what: string)
 	local e = s.world.sched.errors[1]
 	if e then
 		error(what .. ": " .. #s.world.sched.errors .. " errors, first: " .. e.message .. "\n" .. e.trace, 2)
 	end
 	for name, where in s.world.unknown do
-		if not KNOWN_UNKNOWN[name] then
-			error(what .. ": the bundle used something the fake does not have: " .. name .. " at " .. where, 2)
-		end
+		error(what .. ": the bundle used something the fake does not have: " .. name .. " at " .. where, 2)
 	end
 	if #s.world.warnings > 0 then
 		error(what .. ": warned: " .. s.world.warnings[1], 2)
@@ -86,15 +74,10 @@ local function onlyRoblox(s)
 		end
 	end
 end
-local function newLeftovers(s, kinds)
-	for _, line in s.leftovers() do
-		local isKnown = false
-		for _, part in kinds do
-			isKnown = isKnown or string.find(line, part, 1, true) ~= nil
-		end
-		if not isKnown then
-			error("left behind: " .. line, 2)
-		end
+local function noLeftovers(s)
+	local line = s.leftovers()[1]
+	if line then
+		error("left behind: " .. line, 2)
 	end
 end
 
@@ -238,7 +221,7 @@ local function randomPlay(seed: number)
 		s.advance(10)
 		clean(s, "after unload")
 		onlyRoblox(s)
-		newLeftovers(s, KNOWN_LEFTOVER)
+		noLeftovers(s)
 	end)
 	if not ok then
 		error("seed " .. seed .. ": " .. tostring(err) .. "\nactions: " .. table.concat(log, " "), 0)
@@ -346,17 +329,8 @@ local function unloaded()
 	return s
 end
 test("unload twice leaves nothing new behind", function()
-	newLeftovers(unloaded(), KNOWN_LEFTOVER)
+	noLeftovers(unloaded())
 end)
-local function without(parts: { string })
-	for _, line in unloaded().leftovers() do
-		for _, part in parts do
-			if string.find(line, part, 1, true) then
-				error("left behind: " .. line, 2)
-			end
-		end
-	end
-end
 test("executing again replaces the running copy", function()
 	local s = booted()
 	local first = s.ctx()
@@ -368,7 +342,7 @@ test("executing again replaces the running copy", function()
 	assert(#s.toggles() > 30, "the second copy did not start")
 	s.unload()
 	s.advance(10)
-	newLeftovers(s, KNOWN_LEFTOVER)
+	noLeftovers(s)
 end)
 
 -- Situations --------------------------------------------------------------------------------------------
@@ -377,7 +351,7 @@ test("raid: goes to the ring, starts, fights, votes to skip", function()
 	s.raidRing("pit")
 	s.toggle("FarmAutoRaid", true)
 	s.toggle("FarmRaidAutoSkip", true)
-	s.advance(10)
+	s.advance(60) -- the ring is far away at the default speed
 	assert(#s.called("Raids", "Grade") > 0 and #s.called("Raids", "Start") > 0, "never started: " .. s.status())
 	s.startRaid("pit")
 	local foe = s.raidFoe("pit", Vector3.new(20, 3, 0))
@@ -407,30 +381,18 @@ test("phone job: goes to the pin and fights what is there", function()
 	clean(s, "job")
 end)
 
--- Known bugs ----------------------------------------------------------------------------------------------
-knownBug("the boss list comes from the game's Journal", "src/games/calamity/options.luau:723 reads a global JournalMod; the split moved it to scene.JournalMod", "global JournalMod", function()
-	for name in booted().world.unknown do
-		error(name)
-	end
-end)
-knownBug("settings saved in one run are active in the next", "nothing calls SaveManager:LoadAutoloadConfig (src/legacy-ui/library.luau:730)", "not restored", function()
+-- Settings ----------------------------------------------------------------------------------------------
+test("a new run restores settings, and starts nothing", function()
 	local s = booted()
+	s.toggle("WorldFullbright", true)
 	s.toggle("FarmAutoBoss", true)
 	s.advance(4)
 	assert(next(s.store.files), "nothing was saved")
 	local store = Scenario.newStore() -- a new client: only the files are still there
 	store.files = s.store.files
 	local again = booted({ store = store })
-	assert(again.library.Toggles.FarmAutoBoss.Value == true, "FarmAutoBoss was not restored")
-end)
-knownBug("unload removes the overlays", "src/games/calamity/world/esp-slots.luau:263 walks a list with ipairs, which stops at the first nil: no cursor overlay, nothing destroyed", "left behind: instance", function()
-	without(OVERLAYS)
-end)
-knownBug("unload puts Lighting back", "restoreWorldVisuals (src/games/calamity/world/lighting.luau) restores only shadows, clouds and post effects", "left behind: property", function()
-	without(LIGHTING)
-end)
-knownBug("unload ends every loop", "src/core/anti-afk.luau sleeps in task.wait(300), so its thread lives up to 5 minutes more", "left behind: thread", function()
-	without(LOOPS)
+	assert(again.library.Toggles.WorldFullbright.Value == true, "WorldFullbright was not restored")
+	assert(again.library.Toggles.FarmAutoBoss.Value == false, "a farm started by itself")
 end)
 
 print(string.format("boot_spec: %d passed, %d failed, %d known bugs (bundle of %d bytes)", passed, failed, known, Scenario.sourceBytes))
