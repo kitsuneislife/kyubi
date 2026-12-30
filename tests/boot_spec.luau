@@ -720,7 +720,7 @@ test("a raid entrance with a similar id counts only when asked, and is logged", 
 	s.tree.setAttr(ring, "Raid", "pit_event")
 	assert(not zone("pit", s.position()), "another raid was taken for it")
 	assert(zone("pit", s.position(), true), "the only similar one")
-	assert(s.ctx().events[#s.ctx().events].text:find("pit_event", 1, true), "not logged")
+	assert(table.concat(s.ctx().hub.recorder:lines({}), "\n"):find("pit_event", 1, true), "not logged")
 	s.tree.setAttr(ring, "Raid", "Pit")
 	assert(zone("pit", s.position()), "capitals do not matter")
 	clean(s, "raid ring")
