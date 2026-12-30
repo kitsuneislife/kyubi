@@ -391,6 +391,53 @@ test("bad claims are programmer errors", function()
 	eq(pcall(arb.holderOf, arb, "legs"), false)
 end)
 
+local function every(world, frames, fn)
+	for _ = 1, frames do
+		world.now += 1 / 64
+		fn()
+	end
+end
+
+test("a pause ends with the resources it was about, not with the winner's lease", function()
+	local world, arb = setup()
+	local farm = claim("Farm", Ladder.ACTIVITY, { "move" }, { want = { "face" }, ttl = 0.25 })
+	arb:claim(farm)
+	arb:claim(claim("Defense", Ladder.DEFENSE, { "move", "block" }))
+	local waited = 0
+	every(world, 64 * 3, function()
+		arb:claim(claim("Defense", Ladder.DEFENSE, { "face", "block" }))
+		if not arb:claim(farm) then
+			waited += 1
+		end
+	end)
+	eq(waited, 64, "frames refused: one second after move was free")
+	eq(arb:holderOf("face").owner, "Defense")
+end)
+
+test("a paused activity may do something its winner never took", function()
+	local world, arb = setup()
+	local farm = claim("Farm", Ladder.ACTIVITY, { "move" })
+	arb:claim(farm)
+	arb:claim(claim("Noclip", Ladder.MANUAL, { "move" }))
+	assert(arb:claim(claim("Farm", Ladder.ACTIVITY, { "server" })))
+	eq(arb:claim(farm), nil)
+	arb:release("Noclip")
+	arb:claim(claim("Farm", Ladder.ACTIVITY, { "server" }))
+	eq(arb:claim(farm), nil, "the other work does not shorten the wait")
+	world.now += 1
+	assert(arb:claim(farm))
+end)
+
+test("the wait starts when a lost resource was let go, also when nobody asked meanwhile", function()
+	local world, arb = setup()
+	local farm = claim("Farm", Ladder.ACTIVITY, { "move" })
+	arb:claim(farm)
+	arb:claim(claim("Defense", Ladder.DEFENSE, { "move", "block" }))
+	arb:claim(claim("Defense", Ladder.DEFENSE, { "block" }))
+	world.now += 2
+	assert(arb:claim(farm))
+end)
+
 print(string.format("arbiter_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("arbiter_spec failed", 0)
