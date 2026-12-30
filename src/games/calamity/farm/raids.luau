@@ -65,6 +65,9 @@ return function(ctx)
 		return bestModel, bestHrp, bestHp, bestMaxHp
 	end
 
+	local attempts = RaidStart.newAttempts(nil)
+
+	-- Returns true while it is acting, or false and why it can't
 	local function stepWaveRaids(myChar, myHrp, myHum, dt, now)
 		local raidsRem = getRemote("Raids", "RemoteEvent")
 		if not raidsRem then return false end
@@ -72,6 +75,7 @@ return function(ctx)
 		-- Inside active Raid Arena (InRaid is a string: "pit" | "vault" | "ton"; live verified v1304)
 		local activeRaidId = RaidHelper.getActiveId()
 		if activeRaidId ~= nil then
+			attempts = RaidStart.newAttempts(nil)
 			if LocalPlayer:GetAttribute("RaidDown") == true then -- EC-068
 				dismountUnderneathIfNeeded(myChar, myHrp)
 				Movement.setFarmDriving(false)
@@ -147,6 +151,10 @@ return function(ctx)
 
 		local wantId, refusal = RaidStart.chosen(S.farm.raidArena, tonumber(LocalPlayer:GetAttribute("Level")) or 1)
 		if not wantId then return false, refusal end
+		local choice = wantId .. "|" .. tostring(S.farm.raidGrade)
+		if attempts.choice ~= choice then attempts = RaidStart.newAttempts(choice) end
+		local asideReason = RaidStart.asideReason(attempts, now)
+		if asideReason then return false, asideReason end
 
 		-- Outside Raid: cannot enter lobby while InCombat (EC-061)
 		if Movement.isLocalInCombat(myChar) then
@@ -181,8 +189,11 @@ return function(ctx)
 				Automation.status = ("Heading to Raid compound (%dm)"):format(math.floor(streamDist + 0.5))
 				return true
 			end
-			return false, "Raid entrance not found"
+			Movement.setFarmDriving(false)
+			Automation.status = "Waiting for the Raid entrance to load"
+			return RaidStart.waitForEntrance(attempts, now), RaidStart.asideReason(attempts, now)
 		end
+		attempts.arrivedAt = nil
 
 		local rawDist = (bestZonePos - myHrp.Position).Magnitude
 		if rawDist > 7.0 then
@@ -193,7 +204,7 @@ return function(ctx)
 		end
 
 		Movement.setFarmDriving(false)
-		if (now - farm.lastRaidStartAt) >= 3.8 then -- EC-064
+		if RaidStart.mayAsk(attempts, now) then
 			farm.lastRaidStartAt = now
 			local pickIdx = 1
 			if farm.RaidsMod and type(farm.RaidsMod.Power) == "function" and type(farm.RaidsMod.Recommend) == "function" then
@@ -217,9 +228,10 @@ return function(ctx)
 					end
 				end)
 			end)
-			Automation.status = "Starting Raid..."
+			Automation.status = ("Starting Raid (try %d of 3)"):format(attempts.tries)
 		end
-		return true
+		asideReason = RaidStart.asideReason(attempts, now)
+		return asideReason == nil, asideReason
 	end
 
 	Automation.dismountUnderneath = dismountUnderneathIfNeeded

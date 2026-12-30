@@ -38,6 +38,39 @@ test("another raid's entrance is not ours", function()
 	eq(RaidStart.isEntranceOf(nil, "pit"), false)
 end)
 
+test("three requests, then the raid is set aside for two minutes", function()
+	local attempts = RaidStart.newAttempts("pit")
+	local asked = {}
+	local now = 100
+	while not RaidStart.asideReason(attempts, now) and now < 200 do
+		if RaidStart.mayAsk(attempts, now) then
+			table.insert(asked, now)
+		end
+		now += 0.5
+	end
+	eq(table.concat(asked, ","), "100,104,109")
+	eq(RaidStart.asideReason(attempts, 124), "Raid did not start, next try in 120 s")
+	eq(RaidStart.asideReason(attempts, 244), nil)
+	eq(RaidStart.mayAsk(attempts, 244), true)
+end)
+
+test("requests of an earlier attempt are forgotten", function()
+	local attempts = RaidStart.newAttempts("pit")
+	RaidStart.mayAsk(attempts, 100)
+	RaidStart.mayAsk(attempts, 104)
+	RaidStart.mayAsk(attempts, 109)
+	eq(RaidStart.mayAsk(attempts, 500), true)
+	eq(attempts.tries, 1)
+end)
+
+test("a missing entrance gets time to load, then the raid is set aside", function()
+	local attempts = RaidStart.newAttempts("pit")
+	eq(RaidStart.waitForEntrance(attempts, 100), true)
+	eq(RaidStart.waitForEntrance(attempts, 105), true)
+	eq(RaidStart.waitForEntrance(attempts, 106), false)
+	eq(RaidStart.asideReason(attempts, 106), "Raid entrance not found, next try in 120 s")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("raid start spec failed")
