@@ -182,6 +182,7 @@ function Recover.new(options: Options): any
 		_context = context,
 		_machine = Machine.new(DEFINITION, options.arbiter, context),
 		_restAt = -math.huge,
+		_couldRest = true,
 	}, Recover)
 end
 
@@ -199,15 +200,17 @@ function Recover.step(self: any, facts: Facts, dt: number): (string, Machine.Sta
 			return "fine", nil
 		end
 		context.mode = why
+		self._couldRest = facts.canRest ~= false
 		healer:begin(now)
 		self._machine:start()
-	elseif context.mode == "rest" and facts.inCombat then
-		-- Attacked while resting: get away when it is bad enough, else fight
-		if Recover.reason(facts) ~= "retreat" then
+	elseif context.mode == "rest" and (facts.inCombat or (self._couldRest and facts.canRest == false)) then
+		-- Attacked while resting, or the car of a job came: get away when it is bad enough, else go on
+		local why = Recover.reason(facts)
+		if not why then
 			self:stop()
 			return "fine", nil
 		end
-		context.mode = "retreat"
+		context.mode = why
 	end
 
 	local limits = Heal.limits(facts.profile, facts.settings)

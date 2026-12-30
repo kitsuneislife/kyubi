@@ -34,6 +34,7 @@ local function setup(without, files, stamp)
 			world.files[path] = text
 		end),
 		append = change(function(path, text)
+			assert(world.files[path] or not world.appendNeedsFile, "no such file")
 			world.files[path] = (world.files[path] or "") .. text
 		end),
 		list = function(folder)
@@ -46,13 +47,14 @@ local function setup(without, files, stamp)
 			return found
 		end,
 		delete = change(function(path)
-			assert(world.files[path], "no such file")
+			assert(world.files[path] and path ~= world.stubborn, "no such file")
 			world.files[path] = nil
 		end),
 		deleteFolder = change(function(path)
 			world.folders[path] = nil
 		end),
 		makeFolder = change(function(path)
+			assert(not world.folderThrows, "it exists")
 			world.folders[path] = true
 		end),
 		isFolder = function(path)
@@ -236,6 +238,78 @@ test("clear deletes every session and the log goes on", function()
 	eq(next(world.files), nil)
 	world.say("b")
 	eq(world.files[FOLDER .. "log-1.txt"], "b\n")
+end)
+
+test("one old session that cannot be deleted does not keep the others", function()
+	local files = {}
+	for day = 1, 9 do
+		files[("KyubiLogs/2026-12-0%d_10-00-00/log-1.txt"):format(day)] = "old"
+	end
+	local world = setup(nil, files)
+	world.stubborn = "KyubiLogs/2026-12-01_10-00-00/log-1.txt"
+	world.say("new")
+	eq(world.files["KyubiLogs/2026-12-02_10-00-00/log-1.txt"], nil)
+	eq(world.files["KyubiLogs/2026-12-05_10-00-00/log-1.txt"], nil)
+	eq(world.log:clear(), false, "clear with a file that stays")
+	eq(world.files["KyubiLogs/2026-12-09_10-00-00/log-1.txt"], nil)
+	world.say("after")
+	eq(world.files[FOLDER .. "log-1.txt"], "after\n")
+end)
+
+test("a folder deleted by hand is made again, also when append needs the file", function()
+	local world = setup()
+	world.appendNeedsFile = true
+	world.say("a")
+	world.files[FOLDER .. "log-1.txt"] = nil
+	world.folders[FOLDER:sub(1, -2)] = nil
+	for _, text in { "b", "c", "d", "e" } do
+		world.say(text)
+	end
+	local _, saving = world.log:status()
+	eq(saving, true)
+	eq(world.files[FOLDER .. "log-2.txt"], "b\nc\nd\ne\n")
+end)
+
+test("a short failure in the single folder does not empty it", function()
+	local world = setup({ "list" }, { ["KyubiLogs/last/log-1.txt"] = "old" })
+	world.say("a")
+	world.log:export("x")
+	world.broken = true
+	world.say("b")
+	world.broken = false
+	world.say("c")
+	eq(world.files["KyubiLogs/last/log-1.txt"], "a\n")
+	eq(world.files["KyubiLogs/last/log-2.txt"], "b\nc\n")
+	eq(world.files["KyubiLogs/last/export-1.txt"], "x")
+end)
+
+test("a folder that exists already is no failure without isFolder", function()
+	local world = setup({ "isFolder" })
+	world.folderThrows = true
+	world.say("a")
+	eq(world.files[FOLDER .. "log-1.txt"], "a\n")
+end)
+
+test("two copies started in the same second write apart", function()
+	local one = setup()
+	one.say("one")
+	local two = setup(nil, one.files)
+	two.folders[FOLDER:sub(1, -2)] = true
+	two.say("two")
+	eq(one.files[FOLDER .. "log-1.txt"], "one\n")
+	eq(one.files["KyubiLogs/2026-12-30_10-00-00-2/log-1.txt"], "two\n")
+	eq(two.log:clear(), true)
+	eq(next(one.files), nil)
+end)
+
+test("lines that did not fit are counted in the file", function()
+	local world = setup()
+	for i = 1, 200 do
+		world.log:add({ ("x"):rep(1000) })
+	end
+	world.say("last")
+	assert(world.files[FOLDER .. "log-1.txt"]:find("%d+ lines did not fit"), "the loss is not told")
+	assert(#world.files[FOLDER .. "log-1.txt"] < 66 * 1024, "too much")
 end)
 
 print(string.format("log-files_spec: %d passed, %d failed", passed, failed))

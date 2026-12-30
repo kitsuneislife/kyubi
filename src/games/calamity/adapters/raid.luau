@@ -4,6 +4,7 @@ return function(ctx)
 	local Players = game:GetService("Players")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local Workspace = game:GetService("Workspace")
+	local RaidList = require("../decide/raid-list")
 	local farm = ctx.farm
 	local LocalPlayer = ctx.LocalPlayer
 	local START_AFTER = 0.35 -- seconds from choosing the grade to starting (3.4)
@@ -27,6 +28,7 @@ return function(ctx)
 	Raid.gradeLabels = GRADES
 
 	local request = nil -- { at, started }
+	local similarLogged = {}
 
 	function Raid.id()
 		local id = LocalPlayer:GetAttribute("InRaid")
@@ -66,19 +68,29 @@ return function(ctx)
 		return false
 	end
 
-	-- The entrance that is loaded now, nearest first
-	function Raid.zone(id, from)
-		local best, bestDistance = nil, math.huge
+	-- The nearest loaded entrance of a raid and its distance, then the ids of all entrances here.
+	-- `loose` also takes a similar id, see RaidList.entrance.
+	function Raid.zone(id, from, loose)
+		local near, names = {}, {}
 		for _, zone in ipairs(CollectionService:GetTagged("RaidZone")) do
-			local name = string.lower(tostring(zone:GetAttribute("Raid") or zone:GetAttribute("RaidId") or zone.Name))
-			local at = zone:IsDescendantOf(Workspace) and name == id
-				and ctx.Movement.getModelPos(zone)
-			local distance = at and (at - from).Magnitude or math.huge
-			if distance < bestDistance then
-				best, bestDistance = at, distance
+			local at = zone:IsDescendantOf(Workspace) and ctx.Movement.getModelPos(zone)
+			if at then
+				local name = tostring(zone:GetAttribute("Raid") or zone:GetAttribute("RaidId") or zone.Name)
+				local distance = (at - from).Magnitude
+				if not near[name] then table.insert(names, name) end
+				if not near[name] or distance < near[name].distance then
+					near[name] = { at = at, distance = distance }
+				end
 			end
 		end
-		return best, bestDistance
+		table.sort(names)
+		local name = RaidList.entrance(id, names, loose)
+		if not name then return nil, math.huge, names end
+		if string.lower(name) ~= id and not similarLogged[name] then
+			similarLogged[name] = true
+			ctx.logEvent("Raid entrance", ("No entrance is called %s. Using %s"):format(id, name))
+		end
+		return near[name].at, near[name].distance, names
 	end
 
 	-- What to ask the server for: the label and its place in the game's list. Nil when it is not offered.

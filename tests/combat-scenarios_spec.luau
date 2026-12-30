@@ -556,6 +556,184 @@ test("a job enemy that left its place is still found", function()
 	clean(s)
 end)
 
+-- Fights on with 15% health because nothing heals it, then dies
+local function deathWithNothing(s)
+	inCombat(s, true)
+	myHealth(s, 15)
+	s.enemy({ at = s.position() + Vector3.new(6, 0, 0) })
+	local since = now(s)
+	s.advance(330, function() return punches(s, since) > 3 end)
+	local fought = punches(s, since) > 3
+	s.die()
+	s.advance(2)
+	s.respawn(s.position())
+	s.advance(1)
+	return fought
+end
+test("three deaths in a row with nothing to heal with stop the farm, and Start begins again", function()
+	local s = booted()
+	s.toggle("FarmEnabled", true)
+	s.option("FarmQueueOn", { "nearby" })
+	s.toggle("FarmLowHpSafe", true)
+	s.advance(2)
+	for i = 1, 3 do
+		assert(s.ctx().goals:running(), "stopped before death " .. i)
+		assert(deathWithNothing(s), "did not fight on: " .. s.status())
+	end
+	local since = now(s)
+	s.advance(20)
+	assert(not s.ctx().goals:running() and punches(s, since) == 0, "a loop of deaths")
+	assert(s.ctx().goals:status().text:find("died 3 times", 1, true), s.ctx().goals:status().text)
+	s.toggle("FarmEnabled", true)
+	s.advance(5)
+	assert(s.ctx().goals:running(), "did not start again")
+	clean(s)
+end)
+test("health that comes back starts the count of deaths again", function()
+	local s = booted()
+	s.toggle("FarmEnabled", true)
+	s.option("FarmQueueOn", { "nearby" })
+	s.toggle("FarmLowHpSafe", true)
+	s.advance(2)
+	deathWithNothing(s)
+	deathWithNothing(s)
+	inCombat(s, true)
+	myHealth(s, 20)
+	s.advance(5)
+	myHealth(s, 90) -- healed while it hid
+	s.advance(5)
+	deathWithNothing(s)
+	assert(s.ctx().goals:running(), "stopped: " .. s.ctx().goals:status().text)
+	clean(s)
+end)
+
+test("a call is answered while resting, unless too hurt for a job", function()
+	for _, case in { { 40, true }, { 20, false } } do
+		local s = booted()
+		s.toggle("FarmAutoPhoneJobs", true)
+		s.toggle("FarmLowHpSafe", true)
+		s.attribute("PhoneState", "waiting")
+		s.advance(2)
+		myHealth(s, case[1])
+		s.advance(1)
+		assert(s.status():find("Resting", 1, true), "not resting: " .. s.status())
+		local answers = 0
+		s.world.player.PlayerScripts.Missions.CallAction.Event:Connect(function() answers += 1 end)
+		s.attribute("MissionCall", "ringing")
+		s.advance(5)
+		assert((answers > 0) == case[2], case[1] .. "%: " .. s.status())
+		assert(case[2] or s.status():find("too hurt", 1, true), "does not say why: " .. s.status())
+		myHealth(s, 50)
+		s.advance(3)
+		assert(answers > 0, "not answered once healed: " .. s.status())
+		clean(s)
+	end
+end)
+
+test("a boss that refills for its next phase is not left alone", function()
+	local s, foe = raid()
+	s.advance(3)
+	assert(punches(s) > 3, "did not fight: " .. s.status())
+	s.hurt(foe, 5)
+	s.advance(1)
+	s.hurt(foe, 100)
+	for health = 99, 80, -1 do -- hurt all the time, never below the first phase
+		s.hurt(foe, health)
+		s.advance(1)
+		assert(not s.ctx().farm.targetBlacklist[foe.model], "left alone at " .. health .. ": " .. s.status())
+	end
+	clean(s)
+end)
+
+test("an enemy that heals slowly is still left alone", function()
+	local s, foe = raid()
+	s.advance(3)
+	s.hurt(foe, 50)
+	local left = false
+	for i = 1, 200 do
+		s.hurt(foe, 50 + i * 0.2)
+		s.advance(0.1)
+		left = left or s.ctx().farm.targetBlacklist[foe.model] ~= nil
+	end
+	assert(left, "hit it without end: " .. s.status())
+	clean(s)
+end)
+
+test("turning Auto Parry off gives the character its own turning back", function()
+	local s = booted()
+	s.toggle("ParryEnabled", true)
+	local foe = s.enemy({ at = s.position() + Vector3.new(6, 0, 0) })
+	s.advance(1)
+	s.ctx().ParryEngine.face = { attacker = foe.model, origin = foe.root.Position, ["till"] = now(s) + 5 }
+	s.advance(0.2)
+	assert(s.world.humanoid.AutoRotate == false, "never held the turn")
+	s.toggle("ParryEnabled", false)
+	s.advance(0.2)
+	assert(s.world.humanoid.AutoRotate == true, "still holds the turn")
+	clean(s)
+end)
+
+test("a roll does not go off a ledge", function()
+	local s = booted()
+	local at = s.position() + Vector3.new(0, 500, 0)
+	s.tree.make("Part", { Name = "Ledge", Anchored = true, Size = Vector3.new(80, 2, 80), Position = at - Vector3.new(0, 4, 0), Parent = s.world.workspace })
+	local root = s.world.character.HumanoidRootPart
+	local roll = s.ctx().GameAdapter.solveRollDirection
+	local function from(x: number): string
+		s.tree.set(root, "Position", at + Vector3.new(x, 0, 0))
+		return roll(root.Position - root.CFrame.RightVector * 6, nil, false)
+	end
+	local side = root.CFrame.RightVector.X
+	assert(from(0) == "D", "with floor on every side it rolls away from the hit")
+	assert(from(36 * side) ~= "D", "rolled off the ledge")
+	s.tree.set(root, "Position", at + Vector3.new(0, 300, 0))
+	assert(roll(root.Position - root.CFrame.RightVector * 6, nil, false) == "D", "in the air every side is the same")
+end)
+
+test("a boss that vanishes in the middle of the fight leaves nothing held", function()
+	local s = bossFarm({ choso = { at = Vector3.new(-9000, 3, 3000) } })
+	local boss = s.enemy({ name = "Choso", at = s.position() + Vector3.new(6, 0, 0), boss = true })
+	s.tree.setAttr(s.world.character, "InBossFight", "choso")
+	s.advance(4)
+	assert(punches(s) > 3, "did not fight: " .. s.status())
+	s.remove(boss)
+	s.advance(1)
+	local since = now(s)
+	s.advance(6)
+	assert(punches(s, since) == 0, "punches the air: " .. s.status())
+	s.tree.setAttr(s.world.character, "InBossFight", nil)
+	s.advance(4)
+	assert(s.status():find("Going to Choso", 1, true), s.status())
+	clean(s)
+end)
+
+test("a new character without energy or moves keeps to one enemy of a group", function()
+	local s = booted()
+	s.attribute("Level", 1)
+	s.attribute("MaxCursedEnergy", nil)
+	s.attribute("CursedEnergy", nil)
+	s.toggle("FarmAutoRaid", true)
+	s.startRaid("pit")
+	local foes = {}
+	for i = 1, 4 do
+		foes[i] = s.raidFoe("pit", Vector3.new(5 + i, 3, i))
+	end
+	local last, changes = nil, 0
+	for i = 1, 100 do
+		for k, foe in foes do -- they change places all the time
+			s.tree.set(foe.root, "Position", s.position() + Vector3.new(5 + (i + k) % 4, 0, k - 2))
+		end
+		s.advance(0.1)
+		local target = s.ctx().farm.engagedTarget
+		changes += if target ~= last then 1 else 0
+		last = target
+	end
+	assert(punches(s) > 10, "did not fight: " .. s.status())
+	assert(charges(s) == 0, "charged an energy it does not have")
+	assert(changes <= 2, "changed its target " .. changes .. " times")
+	clean(s)
+end)
+
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("combat-scenarios_spec failed", 0)

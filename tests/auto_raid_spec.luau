@@ -87,8 +87,11 @@ local function setup()
 			mateDown = function()
 				return false
 			end,
-			zone = function()
-				return world.ring, world.ringGap
+			zone = function(_id, _from, loose)
+				if world.similar and not loose then
+					return nil, math.huge, world.seen
+				end
+				return world.ring, world.ringGap, world.seen
 			end,
 			grade = function()
 				return "Grade 2", 3
@@ -196,6 +199,21 @@ test("the entrance clock runs only while standing there", function()
 	world.run(1.5)
 	eq(world.status.phase, "setAside")
 	eq(world.status.why, "Raid entrance not found")
+end)
+
+test("a similar entrance is taken only after waiting for the exact one, and unknown ones are named", function()
+	local world = setup()
+	world.travel, world.similar, world.ring, world.ringGap, world.seen = "arrived", true, 5, 3, { "pit_event" }
+	world.run(5)
+	eq(world.status.state, "Travel")
+	world.run(1.5)
+	eq(world.status.state, "Start")
+	eq(world.did.begin, 1)
+
+	world = setup()
+	world.travel, world.seen = "arrived", { "gate_a", "gate_b" }
+	world.run(6.5)
+	eq(world.status.why, "Raid entrance not found. Here: gate_a, gate_b")
 end)
 
 test("a start without an answer is tried a few times, then set aside", function()

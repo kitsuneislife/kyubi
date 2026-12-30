@@ -19,6 +19,7 @@ return function(ctx)
 	local EXECUTE_GAP = 0.65
 	local ASIDE_SEC, SPARE_SEC = 8, 30
 	local GAP_SEC = 0.5 -- something else had the character in between
+	local REFILL = 0.1 -- of its health gained in one tick: a new phase, not slow healing
 	local APPROACH_REACH = 20
 	local SPOT_REACH = 1 -- the trip follows the place all the time, so this only says when we are there
 	local CROWD_RADIUS, CROWD_EVERY = 14, 0.25
@@ -30,7 +31,7 @@ return function(ctx)
 
 	-- What this tick is about; the hands read it
 	local at = { char = nil, hrp = nil, target = nil, root = nil, now = 0, defense = nil }
-	local bestHealth, lastDropAt, lastTickAt = math.huge, 0, 0
+	local bestHealth, lastHealth, lastDropAt, lastTickAt = math.huge, 0, 0, 0
 	local crowd, crowdAt = {}, 0
 	local steppedOutAt = -math.huge
 
@@ -176,12 +177,12 @@ return function(ctx)
 			farm.engagedTarget = target
 			bestHealth, lastDropAt = health, now
 			crowdAt = 0
-		elseif health < bestHealth - 0.5 then
+		elseif health < bestHealth - 0.5 or health > lastHealth + maxHealth * REFILL then
 			bestHealth, lastDropAt = health, now
 		elseif defending or now - lastTickAt > GAP_SEC or not fight:isFighting() then
 			lastDropAt += now - lastTickAt -- only time spent hitting it counts
 		end
-		lastTickAt = now
+		lastTickAt, lastHealth = now, health
 
 		local downed = farm.isDownedExecuteTarget(target, health)
 		if downed and sustainState.spareDowned then
