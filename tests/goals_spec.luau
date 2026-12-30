@@ -203,6 +203,15 @@ test("a limit reached in a raid ends after it", function()
 	eq(world.goals:running(), false)
 end)
 
+test("the minutes start over with a new goal", function()
+	local world = setup({ FarmGoal = "raid", FarmStopMinutes = 1 })
+	world.goals:start()
+	world.run(40)
+	world.settings.FarmGoal = "boss"
+	eq(world.run(40).state, "running")
+	eq(world.run(25).text, "Finished: 1 minutes are over")
+end)
+
 test("raids do not starve the entry below", function()
 	local world = setup({ FarmGoal = "custom", FarmQueue = { "raid", "boss" }, FarmQueueOn = { raid = true, boss = true } })
 	world.goals:start()

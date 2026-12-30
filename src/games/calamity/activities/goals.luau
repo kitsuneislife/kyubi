@@ -187,6 +187,7 @@ function Goals._replan(self: Goals)
 	local goal = self._s.get("FarmGoal")
 	if goal ~= self._goal then -- a goal chosen midway starts with clean records, as Start does
 		self._goal = goal
+		self._startedAt = self._s.clock()
 		for _, activity in self._s.activities do
 			ask(activity, "newRun")
 		end
