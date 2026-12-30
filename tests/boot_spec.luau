@@ -471,6 +471,81 @@ test("phone job: goes to the pin and fights what is there", function()
 	s.advance(8)
 	clean(s, "job")
 end)
+test("waiting for a job call: fights back when hit", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(3)
+	s.fromServer("Phone", "State", { State = "waiting" })
+	assert(#s.called("VirtualKeys", "M1") == 0, "punched before anyone came")
+	s.enemy({ at = s.position() + Vector3.new(6, 0, 0), health = 500 })
+	s.world.data.behaviors.InCombat = {} -- the game marks whoever is hit
+	for hit = 1, 3 do
+		s.advance(0.5)
+		s.hurt({ model = s.world.character, humanoid = s.world.humanoid }, 100 - hit * 5)
+	end
+	s.advance(4)
+	assert(#s.called("VirtualKeys", "M1") > 5, "did not fight back: " .. s.status())
+	clean(s, "hit while waiting")
+end)
+-- Low on energy with one move that costs more
+local function lowEnergy(s, energy, most)
+	local character = s.ctx().Character
+	local read = character.profile
+	character.profile = function()
+		local profile = table.clone(read())
+		profile.energy, profile.energyNow, profile.energyMax = "normal", energy, most
+		profile.moves = { { name = "Harness Move", kind = "area", cost = 20, ready = false, why = "energy" } }
+		return profile
+	end
+	character.moveSettings = function()
+		return { mode = "all" }
+	end
+end
+test("low energy: charges at rest, never in a raid", function()
+	local s = booted()
+	lowEnergy(s, 5, 100)
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(1)
+	assert(s.ctx().farm.chargingCeNow, "does not charge at rest: " .. s.status())
+	s.toggle("FarmAutoPhoneJobs", false)
+	s.raidRing("pit")
+	s.toggle("FarmAutoRaid", true)
+	s.advance(60)
+	s.startRaid("pit")
+	local foe = s.raidFoe("pit", Vector3.new(10, 3, 0))
+	for _ = 1, 20 do
+		s.ctx().farm.sustainState.charge = nil -- no rest after a charge that gained nothing
+		s.advance(0.25)
+		assert(not s.ctx().farm.chargingCeNow, "charges with an enemy near: " .. s.status())
+	end
+	s.hurt(foe, 0)
+	s.raidState({ State = "rest" })
+	s.ctx().farm.sustainState.charge = nil
+	s.advance(1)
+	assert(not s.ctx().farm.chargingCeNow, "charges between waves: " .. s.status())
+	clean(s, "raid on low energy")
+end)
+test("veil quest: a small energy maximum does not charge for ever", function()
+	for _, case in { { now = 30, most = 30, wait = 5 }, { now = 20, most = 40, wait = 27 } } do
+		local s = booted()
+		lowEnergy(s, case.now, case.most)
+		local ctx, cast = s.ctx(), 0
+		ctx.GameAdapter.fireHotbarMove = function(name)
+			cast += if name == "Veil" then 1 else 0
+		end
+		ctx.Movement.resolvePrimaryQuestPin = function()
+			return { kind = "veil", pos = s.position(), title = "Raise a veil" }
+		end
+		ctx.SideQuests.step = function(char, hrp, hum, dt, now)
+			return ctx.Automation.kit.stepStory(char, hrp, hum, dt, now)
+		end
+		s.toggle("FarmAutoClanQuests", true)
+		s.advance(case.wait)
+		assert(cast > 0, "never cast: " .. s.status())
+		assert(not ctx.farm.chargingCeNow, "still charging: " .. s.status())
+		clean(s, "veil quest")
+	end
+end)
 
 -- Trips ------------------------------------------------------------------------------------------------
 test("low health: the safe pocket holds the character under the ground", function()

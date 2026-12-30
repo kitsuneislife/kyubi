@@ -1,17 +1,14 @@
--- The priority queue: one activity at a time.
+-- The farm's heartbeat: what stops it, what keeps the character well (healing, loot, energy, food), then the goal.
 return function(ctx)
 	local Moves = require("../decide/moves")
 	local farm = ctx.farm
 	local RunService = game:GetService("RunService")
-	local Workspace = game:GetService("Workspace")
 	local UserInputService = game:GetService("UserInputService")
-	local HttpService = game:GetService("HttpService")
 	local LocalPlayer = ctx.LocalPlayer
 	local AC_LIMITS = ctx.AC_LIMITS
 	local S = ctx.S
 	local isAliveEpoch = ctx.isAliveEpoch
 	local regConn = ctx.regConn
-	local regTask = ctx.regTask
 	local Automation = farm.Automation
 	local InstaKill = farm.InstaKill
 	local GameAdapter = ctx.GameAdapter
@@ -21,9 +18,7 @@ return function(ctx)
 	local ikPending = farm.ikPending
 	local isFarmRunning = farm.isFarmRunning
 	local RaidHelper = farm.RaidHelper
-	local missionState = farm.missionState
 	local sustainState = farm.sustainState
-	local vouchState = farm.vouchState
 	local releaseActivePromptHold = farm.releaseActivePromptHold
 	local dismountUnderneathIfNeeded = farm.dismountUnderneathIfNeeded
 	local stopChargingCe = farm.stopChargingCe
@@ -33,19 +28,14 @@ return function(ctx)
 	local triggerPromptSafe = farm.triggerPromptSafe
 	local findNearestClaimableLoot = farm.findNearestClaimableLoot
 	local runShrineStatSession = farm.runShrineStatSession
-	local scanNearestEnemy = farm.scanNearestEnemy
 	local stepInstaKill = farm.stepInstaKill
-	local engageEnemy = farm.engageEnemy
-	local stepWaveRaids = farm.stepWaveRaids
-	local stepBossFarm = farm.stepBossFarm
-	local getActivePickupCar = farm.getActivePickupCar
-	local reconcileMissionTransitState = farm.reconcileMissionTransitState
-	local isInActiveMission = farm.isInActiveMission
-	local stepPhoneJobs = farm.stepPhoneJobs
-	local stepCursedGrounds = farm.stepCursedGrounds
+	local GoalLoop = ctx.GoalLoop
+	local goals = ctx.goals
+	local LOOT_AGAIN = 10 -- seconds before a trip to loot that failed is tried again (design)
+	local lootAfter = 0
 
 	-- ========================================================================
-	-- MAIN AUTOMATION HEARTBEAT COORDINATOR (ORDERED COOLDOWN PRIORITY QUEUE)
+	-- MAIN AUTOMATION HEARTBEAT COORDINATOR
 	-- ========================================================================
 	regConn(RunService.Heartbeat:Connect(function(dt)
 		if not isAliveEpoch() then return end
@@ -60,11 +50,16 @@ return function(ctx)
 			Automation.raidSummary = RaidHelper.formatSummary()
 		end
 		if not ctx.StaffPaused and ctx.PlaceRole ~= "menu" then
-			RaidHelper.stepAutoSkip(now)
+			local mine = goals:running() and goals:status().activity == "raid"
+			if not mine then RaidHelper.stepAutoSkip(now) end -- the raid activity votes by itself
 		end
 
 		-- Auto Simple Domain runs whenever Auto Parry or any Auto Farm is active
+		GoalLoop.watch()
 		local farmOn = isFarmRunning()
+		local job = GoalLoop.see(now)
+		local inJob = job.inJob or job.travel ~= nil or job.complete or job.car ~= nil
+		local inRaid = RaidHelper.isActive()
 		if myChar and myHrp and (S.parry.enabled or farmOn) and not ctx.StaffPaused then
 			checkAutoSimpleDomain(myChar, myHrp.Position, now)
 		end
@@ -129,12 +124,8 @@ return function(ctx)
 			Movement.setFarmDriving(false)
 			stopChargingCe()
 			if farmOn and not ctx.SideQuests.holdDialogue then
-				if isInActiveMission() then
-					Automation.status = "Answering mission witness..."
-					if (now - missionState.lastTalkAdvance) >= 1.8 and (not missionState.pendingTalk or (now - missionState.pendingTalk.at) >= 1.8) then
-						missionState.lastTalkAdvance = now
-						tapKeyCodeSafe(Enum.KeyCode.E)
-					end
+				if job.inJob then
+					GoalLoop.frame(myChar, myHrp, myHum, dt, now) -- the job knows what to answer
 				else
 					-- Quests talk without this window, so whatever opened only needs closing.
 					-- Q closes it, except on a menu where something has to be asked first
@@ -149,15 +140,12 @@ return function(ctx)
 			return
 		end
 
-		reconcileMissionTransitState(now)
-
 		if LocalPlayer:GetAttribute("MissionCover") == true then
 			releaseActivePromptHold()
 			dismountUnderneathIfNeeded(myChar, myHrp)
 			Movement.setFarmDriving(false)
 			stopChargingCe()
-			Automation.status = missionState.returning and "Returning from mission..." or "Traveling to mission..."
-			Automation.jobSummary = "In transit (MissionCover active)"
+			if farmOn then GoalLoop.frame(myChar, myHrp, myHum, dt, now) end
 			return
 		end
 
@@ -188,7 +176,7 @@ return function(ctx)
 
 		-- 1. Safe Retreat: leave the fight when health is low, heal, come back (activities/recover)
 		if farmOn and S.farm.lowHpSafe == true and myHum.Health > 0 then
-			local canRest = not RaidHelper.isActive() and not isInActiveMission() and getActivePickupCar() == nil
+			local canRest = not inRaid and not inJob
 			if farm.stepRecovery(myChar, myHrp, myHum, canRest, dt, now) then
 				stopChargingCe()
 				return
@@ -201,159 +189,46 @@ return function(ctx)
 		local carryingNow = (myChar:GetAttribute("CarryBox") ~= nil)
 			or (myChar:GetAttribute("MissionItem") ~= nil)
 			or (myChar:GetAttribute("Carrying") ~= nil)
-		if farmOn and not carryingNow and getActivePickupCar() == nil and not RaidHelper.isActive() then
-			if Automation.stepCore(myChar, myHrp, dt, now) then
-				stopChargingCe()
-				return
-			end
+		-- A ringing phone does not wait for loot, energy or food
+		local calling = goals:wants("jobs") and ctx.Phone.call() ~= nil
+		local free = farmOn and not carryingNow and job.car == nil and not inRaid and not calling -- raids pick up their own
+		if free and Automation.stepCore(myChar, myHrp, dt, now) then
+			stopChargingCe()
+			return
 		end
-		if farmOn and not carryingNow and getActivePickupCar() == nil then
-			local inRaidLoot = RaidHelper.isActive()
-			local lootRadius = inRaidLoot and 85 or ((now < farm.postKillLootUntil) and 110 or 26)
-			local lPrompt, lPos, lLabel, lDist = findNearestClaimableLoot(myHrp.Position, lootRadius)
-			if lPrompt and lPos and (not inRaidLoot or RaidHelper.isPointInArena(lPos, false, now)) then
+		if free and now >= lootAfter then
+			local radius = now < farm.postKillLootUntil and 110 or 26
+			local prompt, at, label, distance = findNearestClaimableLoot(myHrp.Position, radius)
+			if prompt and at then
 				stopChargingCe()
 				dismountUnderneathIfNeeded(myChar, myHrp)
-				local maxReach = math.min((tonumber(lPrompt.MaxActivationDistance) or 10) - 1.5, 7.5) -- EC-046
-				if lDist > math.max(maxReach, 3.5) then
-					Movement.setFarmDriving(true)
-					local targetLootPos = lPos + Vector3.new(0, 2.4, 0)
-					if inRaidLoot then targetLootPos = RaidHelper.clampPos(targetLootPos, now) end
-					Movement.stepTowardPoint(myChar, myHrp, targetLootPos, S.move.tweenSpeed, dt, 0)
+				local reach = math.max(math.min((tonumber(prompt.MaxActivationDistance) or 10) - 1.5, 7.5), 3.5) -- EC-046
+				local trip = "arrived"
+				if distance > reach then
+					trip = Movement.farmTravel({
+						kind = "point", key = "loot", label = tostring(label), at = at, reach = reach, height = 2.4,
+						lift = 0, speed = S.move.tweenSpeed,
+					})
 				else
 					Movement.setFarmDriving(false)
-					if triggerPromptSafe(lPrompt, now) then
+				end
+				if trip == "waiting" or trip == "aside" then
+					lootAfter = now + LOOT_AGAIN -- out of reach: go on with the goal
+				else
+					if trip == "arrived" and triggerPromptSafe(prompt, now) then
 						Automation.stats.loots = Automation.stats.loots + 1
 					end
+					Automation.status = ("Claiming %s (%dm)"):format(tostring(label), math.floor(distance + 0.5))
+					return
 				end
-				Automation.status = ("Claiming %s (%dm)"):format(tostring(lLabel), math.floor(lDist + 0.5))
-				return
 			end
 		end
 
 		-- 3. Shrine Auto-Stats when out of combat & threshold met (EC-071..EC-080)
-		if S.farm.autoStats and not RaidHelper.isActive() and not isInActiveMission() and getActivePickupCar() == nil then
+		if S.farm.autoStats and not inRaid and not inJob and not calling then
 			if runShrineStatSession(myChar, myHrp, dt, now) then
 				stopChargingCe()
 				return
-			end
-		end
-
-		-- 3B. Auto-Vouch for School-Route Grade Promotion when GradeExp is 100% full
-		--     Uses GuideNext JSON pin first (works even when the marked Kaisen NPC is streamed out!),
-		--     falling back to live Workspace.World.Entities scan.
-		local phoneVouchBlocked = tostring(missionState.phoneNote or ""):lower():find("vouch", 1, true) ~= nil
-		if farmOn and not RaidHelper.isActive() and not isInActiveMission() and getActivePickupCar() == nil
-			and (phoneVouchBlocked or not Movement.isLocalInCombat(myChar))
-		then
-			local gExp = tonumber(LocalPlayer:GetAttribute("GradeExp")) or 0
-			local gNext = tonumber(LocalPlayer:GetAttribute("GradeExpNext")) or 0
-			if (gNext > 0 and gExp >= gNext) or phoneVouchBlocked then
-				if (not vouchState.promoFetching) and ((now - vouchState.promoCheckedAt) >= 25.0 or not vouchState.promoCache) then
-					vouchState.promoFetching = true
-					vouchState.promoCheckedAt = now
-					regTask(task.spawn(function()
-						local jRem = getRemote("Job", "RemoteFunction")
-						if jRem then
-							local okJ, resJ = pcall(function() return jRem:InvokeServer("Info") end)
-							if okJ and type(resJ) == "table" then
-								vouchState.promoCache = resJ.Promo
-							end
-						end
-						vouchState.promoFetching = false
-					end))
-				end
-				local prm = vouchState.promoCache
-				local needVouch = type(prm) == "table" and prm.Route == "school" and prm.Full and (not prm.Ready) and (not prm.Assessing)
-					and (tonumber(prm.Have) or 0) < (tonumber(prm.Count) or 1)
-				if type(prm) == "table" and not needVouch then missionState.phoneNote = nil end
-				if needVouch then
-					local bestId, bestPos, bestD, bestLabel = nil, nil, math.huge, "Sorcerer"
-					-- Priority 1: GuideNext JSON pin (exact world Vector3 + kaisenId even when streamed out!)
-					local rawGuide = LocalPlayer:GetAttribute("GuideNext")
-					if type(rawGuide) == "string" and rawGuide ~= "" then
-						local okG, decG = pcall(HttpService.JSONDecode, HttpService, rawGuide)
-						if okG and type(decG) == "table" then
-							for _, entry in ipairs(decG) do
-								if type(entry) == "table" then
-									local txt = (tostring(entry.Text or "") .. " " .. tostring(entry.Sub or "") .. " " .. tostring(entry.Id or "")):lower()
-									local pm = tostring(entry.PinModel or "")
-									if txt:find("vouch", 1, true) and type(entry.Pin) == "table" and #entry.Pin == 3 then
-										local kId = (pm:sub(1, 7) == "kaisen:") and pm:sub(8) or nil
-										local triedExp = kId and vouchState.vouchTried[kId]
-										if not triedExp or now >= triedExp then
-											local p = Vector3.new(tonumber(entry.Pin[1]) or 0, tonumber(entry.Pin[2]) or 0, tonumber(entry.Pin[3]) or 0)
-											bestId = kId
-											bestPos = p
-											bestD = (p - myHrp.Position).Magnitude
-											bestLabel = tostring(entry.PinName or entry.Text or "Grade Vouch NPC")
-											break
-										end
-									end
-								end
-							end
-						end
-					end
-
-					-- Priority 2: Streamed-in Kaisen NPC in Workspace.World.Entities
-					local gradeNumMap = { ["Grade 4"] = 1, ["Grade 3"] = 2, ["Grade 2"] = 3, ["Semi-Grade 1"] = 4, ["Grade 1"] = 5, ["Special Grade"] = 6 }
-					local minG = gradeNumMap[tostring(type(prm) == "table" and prm.Min or "")] or 4
-					local world = Workspace:FindFirstChild("World")
-					local ents = world and world:FindFirstChild("Entities")
-					if ents then
-						for _, m in ipairs(ents:GetChildren()) do
-							if m:IsA("Model") and m:GetAttribute("Kaisen") ~= nil then
-								local kId = tostring(m:GetAttribute("Kaisen"))
-								local g = tonumber(m:GetAttribute("KaisenGrade")) or 0
-								local st = tostring(m:GetAttribute("KaisenState") or "")
-								local triedExp = vouchState.vouchTried[kId]
-								if (bestId and kId == bestId) or (not bestPos and g >= minG and st ~= "dead" and st ~= "fight" and (not triedExp or now >= triedExp)) then
-									local p = Movement.getModelPos(m)
-									if p then
-										local d = (p - myHrp.Position).Magnitude
-										if (bestId and kId == bestId) or d < bestD then
-											bestId, bestPos, bestD = kId, p, d
-											bestLabel = tostring(m:GetAttribute("KaisenName") or bestLabel)
-										end
-									end
-								end
-							end
-						end
-					end
-
-					if bestPos then
-						dismountUnderneathIfNeeded(myChar, myHrp)
-						if bestD > 9.5 then
-							vouchState.arrivedAt = nil
-							Movement.setFarmDriving(true)
-							Movement.stepTowardPoint(myChar, myHrp, bestPos + Vector3.new(0, 2.0, 0), S.move.tweenSpeed, dt, 16)
-							Automation.status = ("Seeking Grade vouch: %s (%dm)"):format(bestLabel, math.floor(bestD + 0.5))
-							return
-						elseif bestId then
-							Movement.setFarmDriving(false)
-							Automation.status = "Requesting Grade vouch..."
-							vouchState.arrivedAt = vouchState.arrivedAt or now
-							if now - vouchState.arrivedAt >= 0.6 then -- the server needs to see us standing there
-								ctx.SideQuests.askKaisen(bestId, function(choices, picked)
-									for _, choice in ipairs(choices) do
-										if choice.Option == "vouch" and not picked.vouch then return "vouch" end
-									end
-								end, function(picked)
-									vouchState.arrivedAt = nil
-									vouchState.vouchTried[bestId] = os.clock() + (picked.vouch and 300 or 60)
-									if picked.vouch then
-										vouchState.promoCheckedAt = 0
-										vouchState.promoCache = nil
-										missionState.phoneNote = nil
-									end
-								end)
-							end
-							return
-						end
-					end
-				end
-			else
-				vouchState.promoCache = nil
 			end
 		end
 
@@ -375,8 +250,7 @@ return function(ctx)
 			now = now,
 			wantsEnergy = Moves.wantsEnergy(profile, ctx.Character.moveSettings()),
 			unpaid = now - (farm.moveUnpaidAt or -math.huge) < 10, -- the last fight ran out for some move
-			busy = getActivePickupCar() ~= nil or RaidHelper.isActive() or farm.phoneRingPending
-				or Movement.isLocalInCombat(myChar) or Automation.shouldYieldToDefense(now),
+			busy = job.car ~= nil or inRaid or calling or Movement.isLocalInCombat(myChar) or Automation.shouldYieldToDefense(now),
 		}, sustainState.charge or {})
 		if charge then
 			farm.chargingCeNow = true
@@ -390,155 +264,14 @@ return function(ctx)
 		end
 		stopChargingCe()
 
-		if ctx.SideQuests.stepFood(myChar, myHrp, dt, now, not RaidHelper.isActive() and not isInActiveMission() and getActivePickupCar() == nil) then
+		if not calling and ctx.SideQuests.stepFood(myChar, myHrp, dt, now, not inRaid and not inJob) then
 			return
 		end
-		if not RaidHelper.isActive() and not isInActiveMission() and ctx.RerollFarm.errand(myChar, myHrp, dt, now) then
-			return
-		end
-
-		-- 5. Sticky Instance Commitment (never abandon an active Raid, Pickup Car, or Phone Mission!)
-		if RaidHelper.isActive() then
-			Automation.activeTask = "Raids"
-			Automation.queueNote = "Sticky: Finishing active Raid"
-			stepWaveRaids(myChar, myHrp, myHum, dt, now)
-			return
-		end
-		if getActivePickupCar() ~= nil or isInActiveMission() then
-			Automation.activeTask = "Phone Jobs"
-			Automation.queueNote = "Sticky: Finishing active Phone Job"
-			stepPhoneJobs(myChar, myHrp, dt, now, true)
+		if not inRaid and not inJob and not calling and ctx.RerollFarm.errand(myChar, myHrp, dt, now) then
 			return
 		end
 
-		-- 6A. Dedicated Standalone Mode (when Priority Queue toggle is OFF, run dedicated tab toggles directly!)
-		if not S.farm.enabled then
-			local skippedDirect = {}
-			if S.farm.autoBoss then
-				local ranB, rsn = stepBossFarm(myChar, myHrp, dt, now)
-				if ranB then
-					Automation.queueNote = "Direct: Boss Farm"
-					return
-				elseif rsn then
-					skippedDirect[#skippedDirect + 1] = rsn
-				end
-			end
-			if S.farm.autoRaid then
-				Automation.activeTask = "Raids"
-				local ranR, rsn = stepWaveRaids(myChar, myHrp, myHum, dt, now)
-				if ranR then
-					Automation.queueNote = "Direct: Auto Raid"
-					return
-				elseif rsn then
-					skippedDirect[#skippedDirect + 1] = rsn
-				end
-			end
-			if S.farm.autoPhoneJobs then
-				-- Stay clocked in and do side quests until the phone rings
-				if stepPhoneJobs(myChar, myHrp, dt, now, not S.farm.autoClanQuests) then
-					Automation.queueNote = "Direct: Phone Jobs"
-					return
-				end
-			end
-			if S.farm.autoClanQuests then
-				local ranQ, rsn = ctx.SideQuests.step(myChar, myHrp, myHum, dt, now)
-				if ranQ then
-					Automation.queueNote = "Direct: Side Quests"
-					return
-				elseif rsn then
-					skippedDirect[#skippedDirect + 1] = rsn
-				end
-			end
-
-			local aggroFoe, aHrp, aHp, aMax = scanNearestEnemy(myChar, myHrp.Position, 85, "none", now, true)
-			if aggroFoe and aHrp then
-				Automation.activeTask = "Self-Defense"
-				Automation.queueNote = (#skippedDirect > 0) and (skippedDirect[1] .. " -> Fighting back") or "Direct: Fighting back"
-				engageEnemy(myChar, myHrp, aggroFoe, aHrp, aHp, aMax, dt, now)
-				return
-			end
-			dismountUnderneathIfNeeded(myChar, myHrp)
-			Movement.setFarmDriving(false)
-			Automation.activeTask = "Idle"
-			Automation.queueNote = (#skippedDirect > 0) and ("Direct: " .. table.concat(skippedDirect, " · ")) or "Direct farm waiting..."
-			Automation.status = (#skippedDirect > 0) and ("Waiting (" .. skippedDirect[1] .. ")...") or "Waiting for next target..."
-			return
-		end
-
-		-- 6B. Ordered Cooldown-Aware Priority Queue (Priority 1 -> Priority 5)
-		local prioList = type(S.farm.priority) == "table" and S.farm.priority or { "Boss Farm", "Phone Jobs", "Raids" }
-		local skippedNotes = {}
-		local phoneFallbackIndex = nil
-
-		for idx = 1, 5 do
-			local taskName = tostring(prioList[idx] or "None")
-			if taskName ~= "None" and taskName ~= "" then
-				local ran, skipReason = false, nil
-				if taskName == "Boss Farm" then
-					ran, skipReason = stepBossFarm(myChar, myHrp, dt, now)
-				elseif taskName == "Phone Jobs" then
-					-- Pass allowWaitingFallback=false on first pass so lower-priority instant tasks can run while waiting for a call!
-					ran, skipReason = stepPhoneJobs(myChar, myHrp, dt, now, false)
-					if not ran then
-						phoneFallbackIndex = phoneFallbackIndex or idx
-					end
-				elseif taskName == "Raids" then
-					Automation.activeTask = "Raids"
-					ran, skipReason = stepWaveRaids(myChar, myHrp, myHum, dt, now)
-					if not ran then skipReason = skipReason or "Raid not ready" end
-				elseif taskName == "Wanted Bounties" then
-					ran, skipReason = ctx.SideQuests.stepBounty(myChar, myHrp, myHum, dt, now)
-				elseif taskName == "Side Quests" or taskName == "Clan & Quests" then -- the old name lives on in saved configs
-					ran, skipReason = ctx.SideQuests.step(myChar, myHrp, myHum, dt, now)
-				elseif taskName == "Cursed Grounds" then
-					Automation.activeTask = "Cursed Grounds"
-					ran, skipReason = stepCursedGrounds(myChar, myHrp, dt, now)
-				elseif taskName == "Nearby Enemies" then
-					local foe, fHrp, fHp, fMax = scanNearestEnemy(myChar, myHrp.Position, 750, "none", now)
-					if foe and fHrp then
-						Automation.activeTask = "Nearby Enemies"
-						ran = engageEnemy(myChar, myHrp, foe, fHrp, fHp, fMax, dt, now)
-					else
-						skipReason = "No enemies nearby"
-					end
-				end
-
-				if ran then
-					if #skippedNotes > 0 then
-						Automation.queueNote = ("%s -> P%d: %s"):format(skippedNotes[1], idx, taskName)
-					else
-						Automation.queueNote = ("P%d: %s"):format(idx, taskName)
-					end
-					return
-				elseif skipReason then
-					skippedNotes[#skippedNotes + 1] = skipReason
-				end
-			end
-		end
-
-		-- If Phone Jobs is in the queue and clocked in, run its waiting-for-call loop cleanly
-		if phoneFallbackIndex ~= nil then
-			if stepPhoneJobs(myChar, myHrp, dt, now, true) then
-				Automation.queueNote = (#skippedNotes > 0)
-					and ("%s -> P%d: Phone Jobs (Waiting)"):format(skippedNotes[1], phoneFallbackIndex)
-					or ("P%d: Phone Jobs (Waiting)"):format(phoneFallbackIndex)
-				return
-			end
-		end
-
-		-- Self-defense: fight back while all queued tasks are on cooldown
-		local aggroFoe, aHrp, aHp, aMax = scanNearestEnemy(myChar, myHrp.Position, 85, "none", now, true)
-		if aggroFoe and aHrp then
-			Automation.activeTask = "Self-Defense"
-			Automation.queueNote = (#skippedNotes > 0) and (skippedNotes[1] .. " -> Fighting back") or "Fighting back"
-			engageEnemy(myChar, myHrp, aggroFoe, aHrp, aHp, aMax, dt, now)
-			return
-		end
-
-		dismountUnderneathIfNeeded(myChar, myHrp)
-		Movement.setFarmDriving(false)
-		Automation.activeTask = "Idle"
-		Automation.queueNote = (#skippedNotes > 0) and table.concat(skippedNotes, " · ") or "Queue idle"
-		Automation.status = (#skippedNotes > 0) and ("Waiting (" .. skippedNotes[1] .. ")...") or "Scanning for next activity target..."
+		-- 5. The goal
+		GoalLoop.frame(myChar, myHrp, myHum, dt, now)
 	end))
 end

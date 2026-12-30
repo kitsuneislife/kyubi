@@ -91,8 +91,9 @@ return function(ctx)
 	end
 	InstaKill.reset = resetInstaKillState
 
-	-- Unified active-farm predicates supporting BOTH Priority Queue AND dedicated per-tab toggles
+	-- Does any goal run? The old menu's switches start one each (adapters/goal-settings).
 	local function isFarmRunning()
+		if ctx.store then return ctx.goals ~= nil and ctx.goals:running() end
 		return (S.farm.enabled == true)
 			or (S.farm.autoBoss == true)
 			or (S.farm.autoRaid == true)
@@ -100,19 +101,6 @@ return function(ctx)
 			or (S.farm.autoClanQuests == true)
 	end
 	Automation.isFarmRunning = isFarmRunning
-
-	local function isPriorityActivityConfigured(name)
-		local prio = type(S.farm.priority) == "table" and S.farm.priority or {}
-		for i = 1, 6 do
-			if prio[i] == name then return true end
-		end
-		return false
-	end
-
-	local function isPhoneJobsRequested()
-		return (S.farm.autoPhoneJobs == true)
-			or ((S.farm.enabled == true) and isPriorityActivityConfigured("Phone Jobs"))
-	end
 
 	farm.engagedTarget     = nil
 	farm.engagedBestHp     = math.huge
@@ -132,11 +120,7 @@ return function(ctx)
 	farm.underneathActive   = false
 	farm.activePromptHoldTo = 0
 
-	-- Phone / Pickup Car / Mission / Raid / Bounty / Shrine state
-	farm.lastPhoneClockAt  = 0
-	farm.lastPhoneAnswerAt = 0
-	farm.phoneRingPending  = false
-	farm.lastMissionDoneAt = 0
+	-- Raid / Shrine state
 	farm.lastRaidStartAt   = 0
 	local lastRaidSkipAt    = 0
 	farm.shrineKneelOwned  = false
@@ -312,59 +296,17 @@ return function(ctx)
 	end
 
 	local missionState = {
-		active           = false,
-		traveling        = false,
-		travelingSince   = 0,
-		returning        = false,
-		completePending  = false,
-		completeSince    = 0,
-		arriveAt         = 0,
-		jobId            = nil,
-		place            = nil,
-		phase            = "investigate",
-		stage            = 1,
-		rows             = {},
-		rawPins          = {},
-		route            = nil, -- { key, ok, via, points, walk, at }
-		doorFadeUntil    = 0,
-		bossSpotArrived  = 0,
+		active           = false, -- in a job now (farm/goal-loop)
 		friendlyModels   = setmetatable({}, { __mode = "k" }),
-		doorUseCooldown  = setmetatable({}, { __mode = "k" }), -- [ProximityPrompt] = expireClock
-		pendingTalk      = nil,
-		askedTalks       = {},
-		pickupCar        = nil,
-		lastTalkAdvance  = 0,
 		activeHoldPrompt = nil,
 		activeHoldKey    = nil,
-		escortPath       = { wps = nil, idx = 1, at = 0, computing = false, fails = 0 },
-		phoneState       = nil,
-		phoneNote        = nil,
-		rbTrack          = nil,
-		fsm              = {
-			state        = "IDLE",
-			objKind      = nil,
-			objKey       = nil,
-			since        = 0,
-			lastProgress = 0,
-			bestDist     = math.huge,
-			stuckStage   = 0,
-		},
 	}
-	Automation.missionFsm = missionState.fsm
 
 	local sustainState = {
 		kneelSeenAt     = 0,
 		emptyGrounds    = {},
 		lastStoryDiagAt = 0,
 		lastVeilCastAt  = 0,
-	}
-
-	local vouchState = {
-		promoCache     = nil,
-		promoCheckedAt = 0,
-		promoFetching  = false,
-		vouchTried     = {},
-		arrivedAt      = nil,
 	}
 
 	local function releaseActivePromptHold()
@@ -457,13 +399,12 @@ return function(ctx)
 	farm.clearIkChams = clearIkChams
 	farm.resetInstaKillState = resetInstaKillState
 	farm.isFarmRunning = isFarmRunning
-	farm.isPhoneJobsRequested = isPhoneJobsRequested
 	farm.RaidHelper = RaidHelper
 	farm.missionState = missionState
 	farm.sustainState = sustainState
-	farm.vouchState = vouchState
 	farm.releaseActivePromptHold = releaseActivePromptHold
 	farm.dismountUnderneathIfNeeded = dismountUnderneathIfNeeded
+	Automation.dismountUnderneath = dismountUnderneathIfNeeded
 	farm.stopChargingCe = stopChargingCe
 	farm.leaveShrineIfOwned = leaveShrineIfOwned
 	farm.haltAllAutomation = haltAllAutomation
