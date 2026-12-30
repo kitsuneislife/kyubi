@@ -9,12 +9,9 @@ local Search = {}
 function Search.index(model: Model.Model, optionsOf: (id: string) -> { any }): { Entry }
 	local index = {}
 	for i, row in model.rows do
-		-- Keys are found through their toggle, the order through the Farm page.
-		if not model.keyOf[row.id] and row.id ~= model.order and row.id ~= model.on then
-			local words = { row.desc or "", model.path[row.id] }
-			for _, need in row.needs or {} do
-				table.insert(words, model.byId[need].label)
-			end
+		-- Keys are found through their toggle, the order through its tab.
+		if row.type ~= "info" and not model.keyOf[row.id] and row.id ~= model.order and row.id ~= model.on then
+			local words = { row.desc or "", model.tabOf[row.id], model.boxOf[row.id] }
 			for _, option in if row.options then optionsOf(row.id) else {} do
 				table.insert(words, option.label)
 			end

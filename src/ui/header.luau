@@ -1,108 +1,170 @@
 --!strict
--- The line above the page: words for navigation, the search box, Shrink.
+-- The title bar, which also moves the window, and under it what runs now with the goal and the main button.
+local Controls = require("./controls")
+local Format = require("./format")
 local Make = require("./make")
-local Model = require("./model")
+local Schema = require("../core/settings-schema")
 
-local SEARCH_DELAY = 0.12 -- seconds after the last letter
-local SHRINK_WIDTH = 62
+type Actions = { shrink: () -> (), close: () -> () }
 
-local Header = {}
-Header.__index = Header
+local Header = { BAR = 74 }
 
-local function buildFind(ctx: any, parent: any): any
-	local find = Make.new("TextBox", {
-		AnchorPoint = Vector2.new(0, 0.5),
-		BackgroundColor3 = Make.color("field"),
-		TextColor3 = Make.color("bone"),
-		PlaceholderColor3 = Make.color("mute"),
-		PlaceholderText = "Find a setting",
-		Text = "",
-		FontFace = Make.font(),
-		TextSize = 14,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		ClearTextOnFocus = false,
-		Parent = parent,
-	})
-	Make.corner(find)
-	Make.pad(find, 10, 0)
-	return find
-end
-
--- on.go(page), on.search(text or nil), on.shrink()
-function Header.new(ctx: any, parent: any, height: number, on: any): any
-	local nav = Make.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, height),
-		Parent = parent,
-	})
-	Make.pad(nav, ctx.size.gap - 8, 0, 8, 0)
-	local words = Make.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(0, 1),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Parent = nav,
-	})
-	Make.list(words, 0, { FillDirection = Enum.FillDirection.Horizontal })
-	local style: Make.Style = { back = "ground", weight = "Medium", size = "name", color = "mute" }
-	local tabs = {}
-	for i, name in { Model.HOME, table.unpack(ctx.model.pages) } do
-		local tab = Make.button(words, name, style, {
-			LayoutOrder = i,
-			AutoButtonColor = false,
-			Size = UDim2.fromScale(0, 1),
-			AutomaticSize = Enum.AutomaticSize.X,
+-- Returns the handle that moves the window, and refresh().
+function Header.title(ctx: any, parent: any, actions: Actions): (any, () -> ())
+	local size = ctx.size
+	local bar = Make.new("Frame", { Name = "Title", Active = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, size.title), Parent = parent })
+	local names = Make.new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -260, 1, 0), Parent = bar })
+	Make.list(names, 8, { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center })
+	local function word(text: string, style: Make.Style, order: number)
+		Make.text(names, text, style, { LayoutOrder = order, Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, TextWrapped = false })
+	end
+	word("kyubi", { size = 14, weight = "Bold" }, 1)
+	word(ctx.game, { size = 13, color = "mute" }, 2)
+	word(ctx.version, { size = 12, color = "hint" }, 3)
+	local wide, high = if ctx.touch then 44 else 30, if ctx.touch then 34 else 26
+	for i, item in { { "×", actions.close }, { "−", actions.shrink } } :: { { any } } do
+		local b = Make.button(bar, item[1], { size = 18, back = "side", color = "mute" }, {
+			Name = if i == 1 then "Close" else "Minimize",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -(6 + (i - 1) * wide), 0.5, 0),
+			Size = UDim2.fromOffset(wide, high),
 		})
-		Make.pad(tab, 8, 0)
-		tabs[name] = tab
-		Make.on(ctx.scope, tab.Activated, function()
-			on.go(name)
-		end)
+		Make.on(ctx.scope, b.Activated, item[2])
 	end
-	local shrink = Make.button(nav, "Shrink", style, {
+	local hint = Make.text(bar, "", { size = 12, color = "hint" }, {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0, SHRINK_WIDTH, 1, 0),
+		Position = UDim2.new(1, -(14 + wide * 2), 0, 0),
+		Size = UDim2.new(0, 200, 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
 	})
-	Make.on(ctx.scope, shrink.Activated, on.shrink)
-	local self = setmetatable({ ctx = ctx, words = words, tabs = tabs, find = buildFind(ctx, nav), turn = 0 }, Header) :: any
-	Make.on(ctx.scope, self.find:GetPropertyChangedSignal("Text"), function()
-		self:typed(on.search)
-	end)
-	return self
-end
-
-function Header.typed(self: any, search: (string?) -> ())
-	self.turn += 1
-	local turn = self.turn
-	task.delay(SEARCH_DELAY, function()
-		if turn ~= self.turn or self.ctx.scope:isClosed() then
-			return
-		end
-		local text = string.match(self.find.Text, "^%s*(.-)%s*$")
-		if text ~= "" then
-			search(text)
-		elseif self.find:IsFocused() then
-			search(nil)
-		end
-	end)
-end
-
-function Header.clearSearch(self: any)
-	self.find.Text = ""
-end
-
-function Header.mark(self: any, current: string?)
-	for name, tab in self.tabs do
-		tab.TextColor3 = Make.color(if name == current then "bone" else "mute")
-		tab.FontFace = Make.font(if name == current then "ExtraBold" else "Medium")
+	Make.rule(parent, { Position = UDim2.fromOffset(0, size.title - 1), ZIndex = 2 })
+	return bar, function()
+		local key = ctx:menu("UiHideKey", Schema.NO_KEY)
+		hint.Text = if ctx.touch or key == Schema.NO_KEY then "" else Format.key(key) .. " hides this"
 	end
 end
 
--- The search box takes whatever the words leave free.
-function Header.fit(self: any, scale: number)
-	local used = self.words.AbsoluteSize.X / scale + 8
-	self.find.Position = UDim2.new(0, used, 0.5, 0)
-	self.find.Size = UDim2.new(1, -(used + SHRINK_WIDTH + 8), 0, if self.ctx.touch then 44 else 30)
+local PILL = {
+	working = { "accent", "ink" },
+	attention = { "alert", "white" },
+}
+
+function Header.status(ctx: any, parent: any): () -> ()
+	local size = ctx.size
+	local bar = Make.new("Frame", { Name = "Status", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, Header.BAR), Parent = parent })
+	local controls = size.goal + size.main + 8
+	local function line(y: number, height: number, style: Make.Style, left: number): any
+		return Make.text(bar, "", style, {
+			Position = UDim2.fromOffset(12 + left, y),
+			Size = UDim2.new(1, -(controls + 32 + left), 0, height),
+			AutomaticSize = Enum.AutomaticSize.None,
+			TextWrapped = false,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextYAlignment = Enum.TextYAlignment.Center,
+		})
+	end
+	local pill = Make.text(bar, "", { size = 11.5, weight = "SemiBold" }, {
+		Name = "State",
+		Position = UDim2.fromOffset(12, 11),
+		Size = UDim2.fromOffset(68, 17),
+		AutomaticSize = Enum.AutomaticSize.None,
+		BackgroundTransparency = 0,
+		TextWrapped = false,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+	Make.corner(pill)
+	local headline = line(9, 20, { size = 15, weight = "SemiBold" }, 76)
+	local why = line(32, 15, { size = 12, color = "mute" }, 0)
+	local nextUp = line(48, 15, { size = 12, color = "mute" }, 0)
+
+	local top = (Header.BAR - size.status) / 2
+	local showGoal = Controls.select(ctx, ctx.scope, bar, ctx.model.goal, {
+		Name = "Goal",
+		lead = "Goal",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -(12 + size.main + 8), 0, top),
+		Size = UDim2.fromOffset(size.goal, size.status),
+	}, {
+		width = 290,
+		pick = function(key: string)
+			ctx:pickGoal(key)
+		end,
+	})
+	local main = Make.button(bar, "", { size = 14, weight = "SemiBold", back = "accent", color = "ink" }, {
+		Name = "Main",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, top),
+		Size = UDim2.fromOffset(size.main, size.status),
+	})
+	Make.on(ctx.scope, main.Activated, function()
+		ctx:act(ctx:view().action)
+	end)
+	Make.rule(bar, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1) })
+	local progress = Make.new("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Make.color("accent"),
+		ZIndex = 2,
+		Parent = bar,
+	})
+
+	return function()
+		local view = ctx:view()
+		local colors = PILL[view.state] or { "hover", "soft" }
+		pill.Text = view.word
+		pill.BackgroundColor3 = Make.color(colors[1])
+		pill.TextColor3 = Make.color(colors[2])
+		headline.Text = view.headline
+		why.Text = view.why
+		nextUp.Text = if view.nextUp ~= "" then "Next: " .. view.nextUp else ""
+		showGoal()
+		local pause, dead = view.action.id == "pause", view.state == "off"
+		main.Text = view.action.label
+		main.BackgroundColor3 = Make.color(if pause or dead then "control" else "accent")
+		main.TextColor3 = Make.color(if pause then "text" elseif dead then "mute" else "ink")
+		main.Interactable = not dead
+		local ratio = if view.state == "working" and view.progress then view.progress.ratio else 0
+		progress.Size = UDim2.new(ratio, 0, 0, 2)
+	end
+end
+
+-- The small button that stays while the window is away. Returns it and refresh().
+function Header.mini(ctx: any, gui: any): (any, () -> ())
+	local button = Make.button(gui, "", { back = "side" }, {
+		Name = "Mini",
+		Size = UDim2.fromOffset(0, if ctx.touch then 44 else 36),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Visible = false,
+	})
+	Make.stroke(button, "edge")
+	Make.pad(button, 12, 0)
+	Make.list(button, 8, { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center })
+	local logo = Make.new("ImageLabel", {
+		Name = "Logo",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(32, 32),
+		Visible = false,
+		Parent = button,
+	})
+	local words = {}
+	for i, weight in { "Bold", "Regular" } do
+		words[i] = Make.text(button, if i == 1 then "kyubi" else "", { size = 13, weight = weight }, {
+			LayoutOrder = i,
+			Size = UDim2.new(),
+			AutomaticSize = Enum.AutomaticSize.XY,
+			TextWrapped = false,
+		})
+	end
+	return button, function()
+		local view = ctx:view()
+		logo.Visible = ctx.logo ~= nil
+		logo.Image = ctx.logo or ""
+		words[1].Visible = ctx.logo == nil -- the picture stands for the name
+		words[2].Text = view.word
+		words[2].TextColor3 = Make.color(if view.state == "working" then "accent" elseif view.state == "attention" then "bad" else "mute")
+	end
 end
 
 return Header

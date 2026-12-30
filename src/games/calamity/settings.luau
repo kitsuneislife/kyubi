@@ -1,9 +1,9 @@
 --!strict
 -- Every setting of the Calamity script, once (standards SET-1 to SET-10): type, limits, safe
--- default, words, what it needs, what beats it, and where the UI shows it. Data only;
+-- default, words, what it needs and what beats it. ui-layout says where it is shown. Data only;
 -- settings-migration reads the files of older versions.
 --
--- To add a setting, add one entry to the section it belongs to. To rename an option, change
+-- To add a setting, add one entry beside its kin and give it a place in ui-layout. To rename an option, change
 -- its label and put the old text in `was`; ids and keys never change.
 -- FarmGoal is the only setting that starts automation. It is remembered, but the runtime
 -- must wait for the player's Start, or a resume after a teleport, before it acts.
@@ -19,12 +19,8 @@ local SERVER_RISK = "The server can notice this. Your account may be punished."
 
 local entries: { Entry } = {}
 
-local function section(page: string, name: string, list: { Entry })
-	for _, entry in list do
-		entry.page = page
-		entry.section = name
-		table.insert(entries, entry)
-	end
+local function add(list: { Entry })
+	table.move(list, 1, #list, #entries + 1, entries)
 end
 
 local function option(key: string, label: string, was: string?, about: string?): Option
@@ -61,7 +57,7 @@ local FOR_JOBS = { goal("level", "job", "grade"), queued("jobs"), { id = "FarmFi
 
 -- ---------------------------------------------------------------- Farm
 
-section("Farm", "Goal", {
+add({
 	{
 		id = "FarmGoal",
 		type = "choice",
@@ -98,7 +94,7 @@ section("Farm", "Goal", {
 		type = "order",
 		default = QUEUE_DEFAULT,
 		label = "Your order",
-		desc = "The first one that is ready runs. Drag to change the order.",
+		desc = "The first one that is ready runs. Move them up or down.",
 		options = ACTIVITIES,
 		shownFor = { goal("custom") },
 	},
@@ -113,7 +109,7 @@ section("Farm", "Goal", {
 	},
 })
 
-section("Farm", "Bosses", {
+add({
 	{
 		id = "FarmBossTargets",
 		type = "set",
@@ -164,14 +160,14 @@ section("Farm", "Bosses", {
 	},
 })
 
-section("Farm", "Phone jobs", {
+add({
 	{
 		id = "FarmJobWaitEnemies",
 		type = "toggle",
 		default = false,
 		label = "Fight while waiting",
 		desc = "Fights nearby enemies until a call comes.",
-		shownFor = FOR_JOBS,
+		shownFor = { goal("job") },
 	},
 	{
 		id = "FarmJobMaxFails",
@@ -186,7 +182,7 @@ section("Farm", "Phone jobs", {
 	},
 })
 
-section("Farm", "Grade", {
+add({
 	{
 		id = "FarmAutoVouch",
 		type = "toggle",
@@ -207,7 +203,7 @@ section("Farm", "Grade", {
 	},
 })
 
-section("Farm", "Raids", {
+add({
 	{
 		id = "FarmRaidArena",
 		type = "choice",
@@ -259,7 +255,7 @@ section("Farm", "Raids", {
 	},
 })
 
-section("Farm", "Reroll", {
+add({
 	{
 		id = "FarmRerollReincarnate",
 		type = "toggle",
@@ -271,7 +267,7 @@ section("Farm", "Reroll", {
 	},
 })
 
-section("Farm", "Stat points", {
+add({
 	{
 		id = "FarmAutoStats",
 		type = "toggle",
@@ -322,7 +318,7 @@ for _, stat in {
 	{ name = "Output", hook = "stat-output" },
 	{ name = "Reserves", hook = "stat-reserves" },
 } :: { { name: string, hook: string? } } do
-	section("Farm", "Stat points", {
+	add({
 		{
 			id = "FarmStatMax_" .. stat.name,
 			type = "number",
@@ -339,7 +335,7 @@ for _, stat in {
 	})
 end
 
-section("Farm", "Pickups and food", {
+add({
 	{
 		id = "FarmAutoCore",
 		type = "toggle",
@@ -358,7 +354,7 @@ section("Farm", "Pickups and food", {
 	},
 })
 
-section("Farm", "Limits", {
+add({
 	{
 		id = "FarmStopLevel",
 		type = "number",
@@ -386,7 +382,7 @@ section("Farm", "Limits", {
 
 -- ---------------------------------------------------------------- Fight
 
-section("Fight", "Your build", {
+add({
 	{
 		id = "BuildEnergy",
 		type = "choice",
@@ -409,7 +405,7 @@ section("Fight", "Your build", {
 	},
 })
 
-section("Fight", "Fighting", {
+add({
 	{
 		id = "FarmCombatStyle",
 		type = "choice",
@@ -460,7 +456,7 @@ section("Fight", "Fighting", {
 	},
 })
 
-section("Fight", "Staying alive", {
+add({
 	{
 		id = "FarmLowHpSafe",
 		type = "toggle",
@@ -520,7 +516,7 @@ local function needsParry(entry: Entry): Entry
 	return entry
 end
 
-section("Fight", "Auto Parry", {
+add({
 	{
 		id = "ParryKey",
 		type = "key",
@@ -619,7 +615,7 @@ section("Fight", "Auto Parry", {
 	}),
 })
 
-section("Fight", "Insta Kill", {
+add({
 	{
 		id = "InstaKillKey",
 		type = "key",
@@ -662,7 +658,7 @@ section("Fight", "Insta Kill", {
 	},
 })
 
-section("Fight", "Timed keys", {
+add({
 	{
 		id = "QteAutoClash",
 		type = "toggle",
@@ -688,7 +684,7 @@ section("Fight", "Timed keys", {
 
 -- ---------------------------------------------------------------- Travel
 
-section("Travel", "Go somewhere", {
+add({
 	{
 		id = "MoveTravelTarget",
 		type = "choice",
@@ -722,7 +718,7 @@ section("Travel", "Go somewhere", {
 	},
 })
 
-section("Travel", "Moving yourself", {
+add({
 	{
 		id = "MoveFlyKey",
 		type = "key",
@@ -808,7 +804,7 @@ section("Travel", "Moving yourself", {
 
 -- ---------------------------------------------------------------- See
 
-section("See", "Quest arrow", {
+add({
 	{
 		id = "QuestArrowKey",
 		type = "key",
@@ -852,7 +848,7 @@ section("See", "Quest arrow", {
 	},
 })
 
-section("See", "Labels through walls", {
+add({
 	{
 		id = "EspKey",
 		type = "key",
@@ -913,7 +909,7 @@ section("See", "Labels through walls", {
 	},
 })
 
-section("See", "Light and effects", {
+add({
 	{
 		id = "WorldFullbright",
 		type = "toggle",
@@ -939,7 +935,7 @@ section("See", "Light and effects", {
 
 -- ---------------------------------------------------------------- Setup
 
-section("Setup", "Safety", {
+add({
 	{
 		id = "GuardStaff",
 		type = "toggle",
@@ -979,7 +975,7 @@ section("Setup", "Safety", {
 	},
 })
 
-section("Setup", "Menu and performance", {
+add({
 	{
 		id = "UiHideName",
 		type = "toggle",
@@ -1007,7 +1003,7 @@ section("Setup", "Menu and performance", {
 	},
 })
 
-section("Setup", "This menu", {
+add({
 	{
 		id = "UiHideKey",
 		type = "key",

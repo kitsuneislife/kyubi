@@ -1,10 +1,12 @@
 --!strict
 -- Instance helpers.
+local TweenService = game:GetService("TweenService")
+
 local Scope = require("../core/scope")
 local Theme = require("./theme")
 
 type Props = { [string]: any }
-export type Style = { size: string?, weight: string?, color: string?, back: string? }
+export type Style = { size: number?, weight: string?, color: string?, back: string? }
 
 local Make = {}
 local colors: { [string]: Color3 } = {}
@@ -57,8 +59,8 @@ function Make.text(parent: any, text: string, style: Style, props: Props?): any
 		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		FontFace = Make.font(style.weight),
-		TextSize = (Theme.size :: any)[style.size or "body"],
-		TextColor3 = Make.color(style.color or "bone"),
+		TextSize = style.size or 13,
+		TextColor3 = Make.color(style.color or "text"),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		TextWrapped = true,
@@ -75,13 +77,12 @@ end
 function Make.button(parent: any, text: string, style: Style, props: Props?): any
 	local all: Props = {
 		AutoButtonColor = style.back ~= nil,
-		BackgroundColor3 = Make.color(style.back or "ground"),
+		BackgroundColor3 = Make.color(style.back or "bg"),
 		BackgroundTransparency = if style.back then 0 else 1,
-		FontFace = Make.font(style.weight or "SemiBold"),
-		TextSize = (Theme.size :: any)[style.size or "body"],
-		TextColor3 = Make.color(style.color or "bone"),
-		Text = if style.back then text else "<u>" .. text .. "</u>",
-		RichText = style.back == nil,
+		FontFace = Make.font(style.weight),
+		TextSize = style.size or 13,
+		TextColor3 = Make.color(style.color or "text"),
+		Text = text,
 		Parent = parent,
 	}
 	for name, value in props or {} do
@@ -92,6 +93,33 @@ function Make.button(parent: any, text: string, style: Style, props: Props?): an
 		Make.corner(button)
 	end
 	return button
+end
+
+function Make.stroke(parent: any, token: string): any
+	return Make.new("UIStroke", {
+		Color = Make.color(token),
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = parent,
+	})
+end
+
+function Make.rule(parent: any, props: Props?): any
+	local all: Props = { BackgroundColor3 = Make.color("rule"), Size = UDim2.new(1, 0, 0, 1), Parent = parent }
+	for name, value in props or {} do
+		all[name] = value
+	end
+	return Make.new("Frame", all)
+end
+
+-- Changes props over a moment, or at once when the player wants no animations.
+function Make.ease(ctx: any, inst: any, props: Props)
+	if ctx:menu("UiReduceMotion", false) then
+		for name, value in props do
+			inst[name] = value
+		end
+	else
+		TweenService:Create(inst, TweenInfo.new(Theme.fade), props):Play()
+	end
 end
 
 function Make.corner(parent: any, radius: number?): any

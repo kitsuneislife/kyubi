@@ -2,18 +2,17 @@
 -- Sizes and positions. Pure arithmetic in pixels.
 local Layout = {}
 
--- userPercent is the Menu size setting (80 to 130).
-function Layout.scale(viewWidth: number, viewHeight: number, touch: boolean, userPercent: number): number
-	local fit = math.min(viewWidth / 1000, viewHeight / 620)
-	return math.clamp(fit, if touch then 0.9 else 0.8, 1.25) * userPercent / 100
+-- userPercent is the Menu size setting (80 to 130). Screens taller than 1080 get a larger menu.
+function Layout.scale(viewHeight: number, touch: boolean, userPercent: number): number
+	return (if touch then 1 else math.clamp(viewHeight / 1080, 1, 1.5)) * userPercent / 100
 end
 
--- Window size before scaling. It never exceeds the safe area.
+-- Window size before scaling: 880 x 600, or what fits.
 function Layout.window(viewWidth: number, viewHeight: number, touch: boolean, scale: number): (number, number)
-	local margin = if touch then 8 else 16
-	local width = (viewWidth - margin * 2) / scale
-	local height = (viewHeight - margin * 2) / scale
-	return math.floor(math.min(width, if touch then 860 else 748)), math.floor(math.min(height, 500))
+	local side, top = if touch then 8 else 16, if touch then 6 else 16
+	local width = (viewWidth - side * 2) / scale
+	local height = (viewHeight - top * 2) / scale
+	return math.floor(math.min(width, 880)), math.floor(math.min(height, 600))
 end
 
 -- Keeps a box of the given on-screen size inside the view.
