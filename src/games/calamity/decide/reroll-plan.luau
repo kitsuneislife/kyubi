@@ -8,7 +8,7 @@ export type State = {
 	level: number,
 	perma: boolean, -- a perma death slot
 	lives: number,
-	reborn: boolean, -- this is the second life
+	reborn: boolean?, -- this is the second life; nil when the game does not say
 	yen: number,
 	mayEnd: boolean, -- the player's consent to end this life
 	feathers: number, -- Mei Mei's, for her axe
@@ -38,6 +38,8 @@ function RerollPlan.decide(state: State): (Action, string)
 	if state.level >= MAX_LEVEL then
 		if not state.perma then
 			return "done", "Curse 60. Infinite lives can't be reborn"
+		elseif state.reborn == nil then
+			return "done", "Can't tell if you were reborn, so no life is ended"
 		elseif state.reborn then
 			return "done", "Second life finished. Start a new perma death slot in the menu"
 		elseif state.yen < RerollPlan.BOOST_PRICE then

@@ -982,6 +982,39 @@ test("reroll: with consent the life ends, and Pause still stops the choice", fun
 	s.advance(10)
 	assert(#s.called("Tengen", "Choose") == 1, "did not choose")
 end)
+test("reroll: an absent or unreadable Reincarnations is unknown, so no life ends", function()
+	for _, value in { "absent", "soon", -1, 0.5, 0 / 0, true } do
+		local s = booted()
+		for name, set in { Level = 60, LifeMode = "perma", Lives = 3, Yen = 300000 } do
+			s.attribute(name, set)
+		end
+		if value ~= "absent" then
+			s.attribute("Reincarnations", value)
+		end
+		s.toggle("FarmReroll", true)
+		s.option("FarmRerollReincarnate", true)
+		s.advance(20)
+		assert(health(s) > 0 and #s.called("DeathCard") == 0, "the life was ended with " .. tostring(value))
+		local told = s.ctx().status:report()
+		assert(told.state == "attention" and string.find(told.headline, "Can't tell if you were reborn", 1, true), told.headline)
+	end
+end)
+test("reroll: Reincarnations lost after a death leaves the rest to the player", function()
+	local s = readyToReroll()
+	s.option("FarmRerollReincarnate", true)
+	for _ = 1, 20 do
+		if health(s) == 0 then
+			break
+		end
+		s.advance(0.25)
+	end
+	assert(health(s) == 0, "the life goes on")
+	s.fromServer("Tengen", "Life", { Reincarnate = "open" })
+	s.attribute("Reincarnations", nil)
+	s.advance(10)
+	assert(#s.called("DeathCard") == 0, "pressed continue")
+	assert(#s.called("Tengen", "Choose") == 0, "chose to be reborn")
+end)
 test("reroll: consent taken back right after a death leaves the death card to the player", function()
 	local s = readyToReroll()
 	s.option("FarmRerollReincarnate", true)

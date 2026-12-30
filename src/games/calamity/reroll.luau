@@ -56,6 +56,13 @@ return function(ctx)
 		local told      = {}
 
 		local function number(name) return tonumber(LocalPlayer:GetAttribute(name)) or 0 end
+		-- Whether this is the second life, or nil. What the game shows on a fresh character is not known, so an
+		-- absent or odd value never counts as 0: a life ended by mistake can't be given back
+		local function isReborn(): boolean?
+			local times = LocalPlayer:GetAttribute("Reincarnations")
+			if type(times) ~= "number" or times < 0 or times % 1 ~= 0 then return nil end
+			return times >= 1
+		end
 		local function isPerma() return LocalPlayer:GetAttribute("LifeMode") == "perma" end
 		-- Items we carry, the drawn weapon included
 		local function bag(id)
@@ -90,6 +97,11 @@ return function(ctx)
 			if idle then return end
 			for _, id in ipairs({ "FarmAutoStats", "FarmAutoFood", "ParryEnabled" }) do ctx.settings.hold(id, true) end
 			if name == "boss" then ctx.settings.hold("FarmBossTargets", { mei = true }) end
+		end
+
+		-- Asked again before each step that can't be undone
+		local function mayEndNow()
+			return isAliveEpoch() and isOn() and S.farm.rerollReincarnate == true and isReborn() == false
 		end
 
 		-- Nothing running that a death or a teleport would ruin
@@ -232,7 +244,7 @@ return function(ctx)
 				end
 				regTask(task.spawn(function()
 					task.wait(6) -- let him finish talking
-					if isAliveEpoch() and ending and isOn() and S.farm.rerollReincarnate then
+					if ending and mayEndNow() then
 						pcall(tengen.FireServer, tengen, "Choose", "reincarnate")
 						Reroll.status = "Being reborn"
 					end
@@ -243,14 +255,14 @@ return function(ctx)
 		local function endLife(char, hum, now)
 			ending = true
 			Reroll.status = ("Ending this life (%d left)"):format(number("Lives"))
-			if now - diedAt < LIFE_GAP_SEC or not isFree(char, true) then return end
+			if now - diedAt < LIFE_GAP_SEC or not isFree(char, true) or not mayEndNow() then return end
 			diedAt = now
 			pcall(function()
 				hum.Health = 0
 				hum:ChangeState(Enum.HumanoidStateType.Dead)
 			end)
 			task.delay(3, function()
-			if not (isAliveEpoch() and isOn() and S.farm.rerollReincarnate) then return end
+				if not mayEndNow() then return end
 				local card = kit.remote("DeathCard", "RemoteEvent")
 				if card then pcall(card.FireServer, card, "continue") end
 			end)
@@ -279,7 +291,7 @@ return function(ctx)
 			if not isPerma() then
 				tellOnce("infinite", "Infinite Lives", "This slot can level up, but only a perma death slot can be reborn for more rerolls.")
 			end
-			local reborn = number("Reincarnations") >= 1
+			local reborn = isReborn()
 			local action, text = RerollPlan.decide({
 				level = number("Level"), perma = isPerma(), lives = number("Lives"), reborn = reborn,
 				yen = number("Yen"), mayEnd = S.farm.rerollReincarnate == true,

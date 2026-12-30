@@ -63,6 +63,16 @@ test("a life ends only with consent, at 60, in a perma death slot, once, with th
 	end
 end)
 
+test("not knowing if the character was reborn never ends a life", function()
+	for _, mayEnd in { true, false } do
+		local state = { level = 60, perma = true, lives = 3, yen = 250000, mayEnd = mayEnd, feathers = 0 }
+		local action, text = Plan.decide(state)
+		eq(action, "done")
+		assert(string.find(text, "Can't tell if you were reborn", 1, true), text)
+	end
+	eq((Plan.decide({ level = 10, perma = true, lives = 3, yen = 0, mayEnd = true, feathers = 0 })), "quests", "it still levels up")
+end)
+
 test("without consent no state ends a life", function()
 	for level = 0, 70 do
 		for _, perma in { true, false } do
