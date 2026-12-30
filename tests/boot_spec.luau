@@ -495,6 +495,30 @@ test("debug log: the lines before a server change reach the disk", function()
 	assert(string.find(all, "leaving for another server", 1, true), "the reason is missing")
 	clean(s, "server change")
 end)
+local function newestLines(s)
+	return table.concat(s.ctx().hub.recorder:lines({}), "\n")
+end
+test("debug log: a big export is spread over frames and pressed once", function()
+	local s = booted()
+	s.advance(2)
+	local ctx = s.ctx()
+	for i = 1, 900 do
+		ctx.hub.recorder:log("info", "goal", "line %s", string.rep("x", i % 40) .. i)
+		if i % 90 == 0 then
+			s.advance(5.1)
+		end
+	end
+	ctx.debugPage.actions.LogExport()
+	ctx.debugPage.actions.LogExport()
+	local function saved(): number
+		return select(2, string.gsub(newestLines(s), "Saved to", ""))
+	end
+	assert(saved() == 0, "all in one frame")
+	s.advance(2)
+	assert(saved() == 1, "saved " .. saved() .. " times")
+	clean(s, "big export")
+end)
+
 -- Teleports that fail -------------------------------------------------------------------------------------
 local function teleportFails(s)
 	s.tree.fire(s.world.services.TeleportService, "TeleportInitFailed", s.world.player, Scenario.Enum.TeleportResult.GameFull, "The server is full", 1, nil)

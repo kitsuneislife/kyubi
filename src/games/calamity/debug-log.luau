@@ -7,6 +7,7 @@ local LIVE_LINES = 20
 local LIVE_WIDTH = 110 -- bytes per line in the menu; the file has the whole line
 local MAX_COPY = 100000 -- bytes; larger texts freeze some clipboards [design]
 local MAX_FILE = 250 * 1024
+local CLEAN_PER_FRAME = 100 -- lines; each is searched for every known name [measured: 0.07 ms with 500 names]
 
 -- A setting's value in words. A set is sorted, so it can be compared; an order keeps its order.
 local function describe(value, kind)
@@ -67,7 +68,7 @@ return function(ctx)
 
 	-- ------------------------------------------------------------------ export
 
-	local function report(limit)
+	local function report(limit, clean)
 		local changed, jobs = {}, {}
 		for _, entry in ipairs(entries) do
 			local value = describe(store:get(entry.id), entry.type)
@@ -93,14 +94,28 @@ return function(ctx)
 			problems = ctx.errorLog:entries(),
 			jobs = jobs,
 			lines = recorder:lines(),
-			clean = hub.cleanText,
+			clean = clean,
 			limit = limit,
 		})
 	end
 
-	local function export()
-		local path = files:export(report(MAX_FILE))
-		local copied = type(setclipboard) == "function" and pcall(setclipboard, report(MAX_COPY))
+	-- Cleans over several frames, and each line once for both texts
+	local function spreadCleaner()
+		local done, count = {}, 0
+		return function(text)
+			if not done[text] then
+				count += 1
+				if count % CLEAN_PER_FRAME == 0 then task.wait() end
+				done[text] = hub.cleanText(text)
+			end
+			return done[text]
+		end
+	end
+
+	local function save()
+		local clean = spreadCleaner()
+		local path = files:export(report(MAX_FILE, clean))
+		local copied = type(setclipboard) == "function" and pcall(setclipboard, report(MAX_COPY, clean))
 		if path then
 			ctx.notify("Debug log", ("Saved to %s%s."):format(path, copied and " and copied" or ""), 8)
 		elseif copied then
@@ -108,6 +123,20 @@ return function(ctx)
 		else
 			ctx.notify("Debug log", "Your executor can neither save files nor copy.", 8)
 		end
+	end
+
+	local exporting = false
+	local function export()
+		if exporting then return end
+		exporting = true
+		task.spawn(function()
+			local ok, err = pcall(save)
+			exporting = false
+			if not ok then
+				ctx.errorLog:report("debug log export", err)
+				ctx.notify("Debug log", "The export failed.", 8)
+			end
+		end)
 	end
 
 	-- ------------------------------------------------------------------ the page
