@@ -1029,6 +1029,59 @@ test("reroll: consent taken back right after a death leaves the death card to th
 	s.advance(8)
 	assert(#s.called("DeathCard") == 0, "pressed continue without consent")
 end)
+test("reroll: consent goes off when the goal changes or the run stops", function()
+	local s = readyToReroll()
+	local store = s.ctx().store
+	local function given()
+		return store:get("FarmRerollReincarnate")
+	end
+	s.option("FarmGoal", "boss")
+	s.option("FarmRerollReincarnate", true)
+	s.option("FarmGoal", "reroll")
+	s.advance(0.1)
+	assert(not given(), "kept over a change of goal")
+
+	s = booted()
+	store = s.ctx().store
+	s.toggle("FarmReroll", true)
+	s.option("FarmRerollReincarnate", true)
+	s.advance(0.1)
+	s.toggle("FarmReroll", false)
+	s.advance(0.1)
+	assert(not given(), "kept over Pause")
+
+	s.option("FarmRerollReincarnate", true)
+	s.toggle("FarmReroll", true)
+	s.advance(3)
+	assert(given(), "given before Start, for this goal")
+	s.option("FarmStopLevel", 1)
+	s.advance(3)
+	assert(not s.ctx().goals:running() and not given(), "kept over a stop by a limit")
+end)
+test("reroll: no life ends inside a raid or a job", function()
+	for what, begin in {
+		raid = function(s)
+			s.startRaid("pit")
+		end,
+		job = function(s)
+			s.startJob({ { kind = "curse", at = Vector3.new(-2900, 3, 3000), name = "Curse" } })
+		end,
+	} do
+		local s = readyToReroll()
+		begin(s)
+		s.option("FarmRerollReincarnate", true)
+		s.advance(20)
+		assert(health(s) > 0 and #s.called("DeathCard") == 0, "the life was ended in a " .. what)
+		assert(string.find(s.ctx().RerollFarm.status, "raid or job", 1, true), s.ctx().RerollFarm.status)
+		if what == "raid" then
+			s.endRaid("won")
+		else
+			s.endJob()
+		end
+		s.advance(30)
+		assert(#s.called("DeathCard") > 0, "waits forever after the " .. what)
+	end
+end)
 test("reroll: consent alone does nothing under another goal", function()
 	local s = booted()
 	for name, value in { Level = 60, LifeMode = "perma", Lives = 3, Yen = 300000 } do

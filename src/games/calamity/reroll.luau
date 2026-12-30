@@ -86,6 +86,17 @@ return function(ctx)
 			return ctx.goals:running() and ctx.store:get("FarmGoal") == "reroll"
 		end
 
+		-- The consent is for one run of this goal
+		local function withdraw() ctx.store:set("FarmRerollReincarnate", false) end
+		ctx.store:onChanged("FarmGoal", withdraw)
+		local wasOn = false
+		-- Called by the loop and at each press of the window's button, so that a quick Pause and Start counts
+		function Reroll.checkRun()
+			local on = isOn()
+			if wasOn and not on then withdraw() end
+			wasOn = on
+		end
+
 		-- What the goal needs, for as long as it runs. The saved settings stay as they are
 		local HELD = { "FarmBossTargets", "FarmAutoStats", "FarmAutoFood", "ParryEnabled" }
 
@@ -99,16 +110,18 @@ return function(ctx)
 			if name == "boss" then ctx.settings.hold("FarmBossTargets", { mei = true }) end
 		end
 
+		local function isBusy() -- in a raid or a job
+			return LocalPlayer:GetAttribute("InRaid") ~= nil or LocalPlayer:GetAttribute("MissionWith") ~= nil
+				or LocalPlayer:GetAttribute("MissionCover") == true
+		end
 		-- Asked again before each step that can't be undone
 		local function mayEndNow()
-			return isAliveEpoch() and isOn() and S.farm.rerollReincarnate == true and isReborn() == false
+			return isAliveEpoch() and isOn() and S.farm.rerollReincarnate == true and isReborn() == false and not isBusy()
 		end
 
 		-- Nothing running that a death or a teleport would ruin
-		local function isFree(char, raidIsFine)
-			return (raidIsFine or LocalPlayer:GetAttribute("InRaid") == nil) and LocalPlayer:GetAttribute("MissionWith") == nil
-				and LocalPlayer:GetAttribute("MissionCover") ~= true and LocalPlayer:GetAttribute("MissionCall") == nil
-				and not Movement.isLocalInCombat(char)
+		local function isFree(char)
+			return not isBusy() and LocalPlayer:GetAttribute("MissionCall") == nil and not Movement.isLocalInCombat(char)
 		end
 
 		local function boostActive()
@@ -254,8 +267,8 @@ return function(ctx)
 
 		local function endLife(char, hum, now)
 			ending = true
-			Reroll.status = ("Ending this life (%d left)"):format(number("Lives"))
-			if now - diedAt < LIFE_GAP_SEC or not isFree(char, true) or not mayEndNow() then return end
+			Reroll.status = isBusy() and "Waiting for the raid or job to end" or ("Ending this life (%d left)"):format(number("Lives"))
+			if now - diedAt < LIFE_GAP_SEC or not isFree(char) or not mayEndNow() then return end
 			diedAt = now
 			pcall(function()
 				hum.Health = 0
@@ -271,6 +284,7 @@ return function(ctx)
 		-- ---------------------------------------------------------------- what to do next
 
 		local function step()
+			Reroll.checkRun()
 			S.farm.rerollFarm = isOn() -- side quests and stat points read it
 			if not S.farm.rerollFarm then
 				if plan then

@@ -100,6 +100,7 @@ return function(ctx)
 
 	-- The window's button. Returns false for an id it does not know.
 	function reporter:press(id)
+		ctx.RerollFarm.checkRun()
 		if id == "start" or id == "resume" then
 			ctx.goals:start()
 		elseif id == "pause" then
@@ -113,6 +114,7 @@ return function(ctx)
 		else
 			return false
 		end
+		ctx.RerollFarm.checkRun()
 		reporter:step()
 		return true
 	end

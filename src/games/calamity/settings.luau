@@ -262,7 +262,7 @@ add({
 		default = false,
 		label = "Reincarnate at 60",
 		desc = "At Curse 60 with 250,000 yen saved, Reroll ends every life left and starts over at level 1. "
-			.. "Off: no life is ended. It turns off each time the script starts.",
+			.. "It turns off when Reroll stops, the goal changes or the script starts.",
 		shownFor = { goal("reroll") },
 		risk = "Can't be undone. It uses up every life, and you lose your level and skill tree. You keep yen and items.",
 	},
