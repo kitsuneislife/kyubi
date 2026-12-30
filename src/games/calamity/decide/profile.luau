@@ -73,7 +73,6 @@ export type Profile = {
 	bleeding: boolean,
 	status: { [string]: boolean },
 	unknownStatuses: { string },
-	canAttack: boolean,
 	canGuard: boolean,
 	contradicted: boolean,
 }
@@ -225,15 +224,14 @@ function Profile.build(facts: Facts, overrides: Overrides?, learned: Learned?): 
 		bleeding = facts.bleeding == true,
 		status = status,
 		unknownStatuses = unknownStatuses,
-		canAttack = not status.brokenArm,
 		canGuard = guard ~= "refused" and not status.brokenArm,
 		contradicted = contradicted,
 	}
 end
 
 local function howItFights(profile: Profile, attackMoves: number): string
-	if not profile.canAttack then
-		return "Broken arm. Staying away until it heals."
+	if profile.status.brokenArm then
+		return "Broken arm. Dodging, no guard."
 	elseif profile.energy == "unknown" then
 		return "Fighting without charging."
 	elseif profile.energy == "none" then

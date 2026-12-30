@@ -124,11 +124,10 @@ test("a locked technique stops moves, and sealed leaves the arts", function()
 	eq(confiscated.moves[2].ready, false)
 end)
 
-test("a broken arm stops attack and guard", function()
+test("a broken arm stops the guard", function()
 	local profile = build({ energyMax = 100, statuses = { St_BrokenArm = true } })
-	eq(profile.canAttack, false)
 	eq(profile.canGuard, false)
-	eq((Profile.describe(profile)), "Fists. Broken arm. Staying away until it heals.")
+	eq((Profile.describe(profile)), "Fists. Broken arm. Dodging, no guard.")
 end)
 
 test("the line the player sees", function()
