@@ -42,7 +42,7 @@ cleans("an animation id stays", "rbxassetid://17654321098 played", "rbxassetid:/
 cleans("a server id", "job 0f8fad5b-d9cb-469f-a165-70867728950e.", "job [id].")
 cleans("a cookie takes the rest of the line", "x _|WARNING:-DO-NOT-SHARE abc", "x [secret]")
 cleans("a long token", "key " .. ("aB3_"):rep(10) .. " end", "key [secret] end")
-cleans("an address", "from 192.168.1.22 now", "from [ip] now")
+cleans("an address", "from 192.168.0.10 now", "from [ip] now")
 cleans("a link loses its query", "GET https://x.example/a?token=1&b=2 failed", "GET https://x.example/... failed")
 cleans("a path loses the account", "C:\\Users\\someone\\kyubi", "C:\\Users\\[user]\\kyubi")
 cleans("a name inside an instance name", "Workspace.Kitsune_99_Hitbox, KitsuneClone", "Workspace.[player]_Hitbox, [player]Clone")
