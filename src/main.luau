@@ -2214,7 +2214,7 @@ T3.switchLook = function(status)
     end)
 end
 
-local function createToggle(parent, label, order, getState, setState, gated, desc, labelColor)
+local function createToggle(parent, label, order, getState, setState, desc, labelColor)
     local row = Instance.new("TextButton")
     row.Name = label
     row.Size = UDim2.new(1, 0, 0, desc and 52 or 36)
@@ -2276,13 +2276,6 @@ local function createToggle(parent, label, order, getState, setState, gated, des
 
     local function render()
         local on = getState()
-        if gated and gated() then
-            nameLabel.TextColor3 = Theme.TextMuted
-            status.Text = type(gated()) == "string" and gated() or "GATED"
-            status.BackgroundColor3 = Theme.Off
-            status.TextColor3 = Theme.TextMuted
-            return
-        end
         nameLabel.TextColor3 = labelColor or Theme.Text
         if on then
             status.Text = "ON"
@@ -2296,15 +2289,12 @@ local function createToggle(parent, label, order, getState, setState, gated, des
     end
 
     row.MouseButton1Click:Connect(function()
-        if gated and gated() then render() return end
         local newVal = not getState()
         setState(newVal)
         render()
     end)
     row.MouseEnter:Connect(function()
-        if not (gated and gated()) then
-            row.BackgroundColor3 = Theme.SurfaceHover
-        end
+        row.BackgroundColor3 = Theme.SurfaceHover
     end)
     row.MouseLeave:Connect(function()
         row.BackgroundColor3 = Theme.Surface
@@ -2469,36 +2459,9 @@ do
         registry[key] = entry
     end
     local origToggle, origValue = createToggle, createValueRow
-    -- Premium switches, matched by the label shown on the row. Add or remove a name here to change what needs a key.
-    T3.premiumLabels = { ["Money Grind"] = true, ["Auto Mentor"] = true, ["Auto ATM Farm"] = true, ["Auto Arrest"] = true, ["Auto Delivery"] = true }
-    T3.premiumLabels["Boss Collector"] = true
-    T3.premiumLabels["No Cooldown"] = true
-    T3.premiumLabels["Auto Dungeon"] = true
-    T3.locked = function() return false end -- no key system: nothing is locked
-    T3.premiumSwitches = {}
-    -- saved configs and default-on settings can change the state without the row, so locked switches are forced back off
-    task.spawn(function()
-        while Alive do
-            if T3.locked() then
-                for _, switch in ipairs(T3.premiumSwitches) do
-                    local okGet, on = pcall(switch.get)
-                    if okGet and on then pcall(switch.set, false) end
-                end
-            end
-            task.wait(0.1)
-        end
-    end)
-    createToggle = function(parent, label, order, getState, setState, gated, desc, labelColor)
-        if T3.premiumLabels[label] then
-            local inner = gated
-            gated = function()
-                if T3.locked() then return "PREMIUM" end
-                return inner and inner()
-            end
-            table.insert(T3.premiumSwitches, { get = getState, set = setState })
-        end
-        register(parent, label, { kind = "bool", get = getState, set = setState, gated = gated })
-        return origToggle(parent, label, order, getState, setState, gated, desc, labelColor)
+    createToggle = function(parent, label, order, getState, setState, desc, labelColor)
+        register(parent, label, { kind = "bool", get = getState, set = setState })
+        return origToggle(parent, label, order, getState, setState, desc, labelColor)
     end
     createValueRow = function(parent, label, getValue, setValue, step, minV, maxV, order)
         register(parent, label, { kind = "num", get = getValue, set = setValue, min = minV, max = maxV })
@@ -3193,7 +3156,7 @@ do local g = getgenv and getgenv() if g and g.KyubiStopAt == "settings" then war
                     if r then
                         pcall(function()
                             if r.kind == "bool" and type(v) == "boolean" then
-                                if not (r.gated and r.gated()) and r.get() ~= v then r.set(v); applied = applied + 1 end
+                                if r.get() ~= v then r.set(v); applied = applied + 1 end
                             elseif r.kind == "num" and type(v) == "number" then
                                 if r.min and r.max then v = math.clamp(v, math.min(r.min, r.max), math.max(r.min, r.max)) end
                                 if r.get() ~= v then r.set(v); applied = applied + 1 end
@@ -3792,14 +3755,6 @@ local Library, ThemeManager, SaveManager = (function()
     local HttpService = game:GetService("HttpService")
     local StarterGui = game:GetService("StarterGui")
     local Library = { Toggles = {}, Options = {}, Minimized = false, Scheme = {}, ToggleKeybind = nil }
-    -- Premium: the strongest Calamity features. The hub locks a toggle with these labels unless a premium key is active.
-    pcall(function()
-        if T3 and T3.premiumLabels then
-            for _, l in ipairs({ "Auto Parry", "Insta Kill", "Priority Queue Auto Farm", "Auto Boss Farm", "Auto Raid", "Auto Clash", "Combo Breaker", "Auto Side Quests", "Auto Reincarnate at 60" }) do
-                T3.premiumLabels[l] = true
-            end
-        end
-    end)
     local SAVE_FILE = "KyubiCalamity.json"
     local saved, dirtyAt = {}, nil
     local ignoreIds = {}
@@ -3905,7 +3860,7 @@ local Library, ThemeManager, SaveManager = (function()
             function obj:SetText(t) self.Text = t end
             obj.SetVisible = function() end
             local order = nextOrder()
-            createToggle(body, labelOf(opts, id), order, function() return obj.Value end, function(v) obj:SetValue(v) end, nil, shortTip(opts))
+            createToggle(body, labelOf(opts, id), order, function() return obj.Value end, function(v) obj:SetValue(v) end, shortTip(opts))
             track(findByOrder(body, order))
             if opts.Visible == false then local r = findByOrder(body, order) if r then r.Visible = false end end
             register("Toggle", id, obj)
@@ -22051,7 +22006,6 @@ do (function()
 				Order    = 0,
 				Category = catMain,
 				Version  = versionBadge,
-				Edition  = (ClientCtx.Edition == "Free") and "Free" or "Premium",
 				Stats    = false,
 				Changes  = {
 					"Dusty Rose warm velvet redesign",
