@@ -250,6 +250,7 @@ return function(ctx)
 				hum:ChangeState(Enum.HumanoidStateType.Dead)
 			end)
 			task.delay(3, function()
+			if not (isAliveEpoch() and isOn() and S.farm.rerollReincarnate) then return end
 				local card = kit.remote("DeathCard", "RemoteEvent")
 				if card then pcall(card.FireServer, card, "continue") end
 			end)
@@ -305,7 +306,7 @@ return function(ctx)
 			if not isOn() or not plan then return nil end
 			local why, held = "Reroll sets this while it runs", {}
 			if plan ~= "done" and plan ~= "end" then
-				held.FarmAutoStats, held.FarmAutoFood, held.FarmFocusStat = why, why, why
+				held.FarmAutoStats, held.FarmAutoFood, held.FarmFocusStat, held.ParryEnabled = why, why, why, why
 				if plan == "boss" then held.FarmBossTargets = why end
 				if plan == "raid" or plan == "pit" then held.FarmRaidArena, held.FarmRaidRuns = why, why end
 			end

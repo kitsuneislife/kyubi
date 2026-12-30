@@ -871,6 +871,20 @@ test("reroll: with consent the life ends, and Pause still stops the choice", fun
 	s.advance(10)
 	assert(#s.called("Tengen", "Choose") == 1, "did not choose")
 end)
+test("reroll: consent taken back right after a death leaves the death card to the player", function()
+	local s = readyToReroll()
+	s.option("FarmRerollReincarnate", true)
+	for _ = 1, 20 do
+		if health(s) == 0 then
+			break
+		end
+		s.advance(0.25)
+	end
+	assert(health(s) == 0, "the life goes on")
+	s.option("FarmRerollReincarnate", false)
+	s.advance(8)
+	assert(#s.called("DeathCard") == 0, "pressed continue without consent")
+end)
 test("reroll: consent alone does nothing under another goal", function()
 	local s = booted()
 	for name, value in { Level = 60, LifeMode = "perma", Lives = 3, Yen = 300000 } do
@@ -892,6 +906,7 @@ test("reroll: holds Mei Mei and stat points while it needs them, then gives the 
 	assert(ctx.S.farm.bossTargets["Mei Mei"] and not ctx.S.farm.bossTargets.Jogo, "bosses")
 	assert(ctx.S.farm.autoStats and ctx.S.farm.rerollFarm, "stat points")
 	assert(ctx.window.ctx.status.held.FarmBossTargets, "the window does not say it is held")
+	assert(ctx.S.parry.enabled and ctx.window.ctx.status.held.ParryEnabled, "Auto Parry is on and the window does not say why")
 	assert(ctx.store:get("FarmAutoStats") == false and ctx.store:get("FarmBossTargets").jogo, "saved over the player's choice")
 	s.toggle("FarmReroll", false)
 	s.advance(3)
