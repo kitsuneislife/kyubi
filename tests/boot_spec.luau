@@ -361,6 +361,46 @@ test("closing lets the loader start again, but only the loader's own copy does",
 	clean(s, "close")
 end)
 
+-- What the player was told through Roblox's own notifications
+local function told(s, words: string): number
+	local count = 0
+	for _, call in s.world.calls do
+		if call.name == "StarterGui" and call.args[2] and string.find(tostring(call.args[2].Text), words, 1, true) then
+			count += 1
+		end
+	end
+	return count
+end
+-- Files ---------------------------------------------------------------------------------------------------
+test("working files: no warning and no probe left", function()
+	local s = booted()
+	assert(told(s, "cannot save files") == 0)
+	for path in s.store.files do
+		assert(not string.find(path, "Probe", 1, true), "left " .. path)
+	end
+end)
+for name, functions in
+	{
+		["missing"] = { writefile = false, readfile = false },
+		["write only missing"] = { writefile = false },
+		["throwing"] = {
+			writefile = function()
+				error("no permission")
+			end,
+		},
+	}
+do
+	test("file functions " .. name .. ": the player is told once", function()
+		local store = Scenario.newStore()
+		for key, value in functions do
+			store.genv[key] = value
+		end
+		local s = booted({ store = store })
+		s.execute()
+		assert(told(s, "cannot save files") == 1, "told " .. told(s, "cannot save files") .. " times")
+	end)
+end
+
 -- Situations --------------------------------------------------------------------------------------------
 test("raid: goes to the ring, starts, fights, votes to skip", function()
 	local s = booted()
