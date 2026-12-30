@@ -62,8 +62,10 @@ return function(ctx)
 			RaidNow = function() return tostring(Automation.raidSummary or "Outside raid") end,
 			RerollNow = function() return tostring(ctx.RerollFarm.status) end,
 			BossBoard = function()
-				Movement.getBossStatuses(false)
-				return tostring(Movement.bossSummary) .. "\n" .. tostring(Movement.bossDetailLines)
+				local char, root = ctx.GameAdapter.getLocalCharacter()
+				if not char then return "Shown while your character is alive." end
+				local rows = ctx.farm.bossBoard(char, root.Position, os.clock())
+				return #rows > 0 and table.concat(rows, "\n") or "None of your chosen bosses is known yet."
 			end,
 			StatPoints = function()
 				return ("%s (limit per stat: %s)"):format(attribute("InvestmentPoints", 0), attribute("StatCap", 100))
