@@ -870,7 +870,7 @@ return function(ctx)
 
 		-- Fire an ability Tool through the exact ClientInput path (ClientInput/init.luau:49-57):
 		-- Aim at targetPos -> EntityPacket.Input:Fire("Ability", true, tool) -> release HoldKey if applicable
-		local function triggerAbilityTool(tool, targetPos)
+		local function triggerAbilityTool(tool, targetPos, hold)
 			if not allowPacketNow() then return false end
 			local ep = GameAdapter.EntityPacket
 			if ep and ep.Input then
@@ -879,7 +879,7 @@ return function(ctx)
 						ep.Input:Fire("Aim", true, targetPos)
 					end
 					ep.Input:Fire("Ability", true, tool)
-					if tool:GetAttribute("HoldKey") == true then
+					if hold or tool:GetAttribute("HoldKey") == true then
 						task.delay(0.18, function()
 							if isAliveEpoch() and tool and tool.Parent then
 								pcall(function() ep.Input:Fire("Ability", false, tool) end)
@@ -916,36 +916,20 @@ return function(ctx)
 			return false
 		end
 
-		-- Cooldown-aware, CE-checked, Aim-locked hotbar skill trigger (Slot 1..10, ClientInput/TitanHUD v1301)
-		function GameAdapter.fireHotbarSlot(slotNum, targetPos)
+		local DOUBLE_TAP_GAP_SEC = 0.12
+
+		-- Fires a move of the profile the way the game expects it: tapped, held or tapped twice
+		function GameAdapter.pressMove(move, targetPos)
 			GameAdapter.init()
-			local s = tonumber(slotNum)
-			if not s or s < 1 or s > 10 then return false end
-			s = math.floor(s)
-			local barNow = LocalPlayer:GetAttribute("BarNow")
-			local attrName = (barNow == 3 and "HotbarSlot3") or (barNow == 2 and "HotbarSlot2") or "HotbarSlot"
-			local matchedTool = nil
-			for _, container in ipairs({ LocalPlayer:FindFirstChildOfClass("Backpack"), LocalPlayer.Character }) do
-				if container then
-					for _, ch in ipairs(container:GetChildren()) do
-						if ch:IsA("Tool") and (ch:GetAttribute(attrName) == s or (barNow ~= 2 and barNow ~= 3 and ch:GetAttribute("BarPlaceNow") == s)) then
-							matchedTool = ch
-							break
-						end
-					end
-				end
-				if matchedTool then break end
+			-- The profile is up to 0.25 s old
+			if not isAbilityToolReady(move.tool, true) then return false end
+			if not triggerAbilityTool(move.tool, targetPos, move.press == "hold") then return false end
+			if move.press == "doubleTap" then
+				task.delay(DOUBLE_TAP_GAP_SEC, function()
+					if isAliveEpoch() and move.tool.Parent then triggerAbilityTool(move.tool, targetPos) end
+				end)
 			end
-			if not matchedTool or not isAbilityToolReady(matchedTool, true) then return false end
-			-- Not attacks: Veil eats the energy, and an untamed shikigami is a boss fight
-			if matchedTool.Name == "Veil" then return false end
-			-- Burst is saved for the combo breaker
-			if matchedTool.Name == "Burst" and S.parry.enabled and S.parry.comboBreaker then return false end
-			if isUntamed(matchedTool) then return false end
-			if triggerAbilityTool(matchedTool, targetPos) then
-				return true, matchedTool.Name
-			end
-			return false
+			return true
 		end
 
 		-- Rate-guarded ClientInput action tap ("M1", "Critical", "Weapon", "Execute", "Carry", "CursedSense")

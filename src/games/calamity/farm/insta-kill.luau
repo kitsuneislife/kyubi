@@ -20,7 +20,6 @@ return function(ctx)
 	local getIkChamSlot = farm.getIkChamSlot
 	local clearIkChams = farm.clearIkChams
 	local resetInstaKillState = farm.resetInstaKillState
-	local slotCooldownUntil = farm.slotCooldownUntil
 	local RaidHelper = farm.RaidHelper
 	local missionState = farm.missionState
 	local sustainState = farm.sustainState
@@ -407,22 +406,7 @@ return function(ctx)
 			return true
 		end
 
-		-- Optimized round-robin Hotbar Skill Rotation (Slot 1..Slot 8, real CD/CE check & target Aim lock) (EC-038)
-		if type(S.farm.skills) == "table" and not defState.inAction and (now - farm.lastSkillAt) >= lim.skillGapSec then
-			local startIdx = ((sustainState.skillCursor or 0) % 8) + 1
-			for offset = 0, 7 do
-				local slotIdx = ((startIdx + offset - 1) % 8) + 1
-				if S.farm.skills["Slot " .. slotIdx] == true and now >= (slotCooldownUntil[slotIdx] or 0) then
-					local fired = GameAdapter.fireHotbarSlot(slotIdx, tPos)
-					if fired then
-						slotCooldownUntil[slotIdx] = now + 0.85
-						sustainState.skillCursor = slotIdx
-						farm.lastSkillAt = now
-						return true
-					end
-				end
-			end
-		end
+		if farm.useMove(targetModel, tPos, myChar, defState, now) then return true end
 
 		-- Standard M1 Combo String. Without Feint (1.48 s cooldown) a punch can't be cancelled into a block, so wait for it
 		if (staggered or not defState.feintCd) and (now - farm.lastM1At) >= lim.attackCadenceSec and rawDist <= 11.5 then

@@ -121,7 +121,6 @@ return function(ctx)
 	farm.lastM1At          = 0
 	farm.lastHeavyAt       = 0
 	farm.lastSkillAt       = 0
-	local slotCooldownUntil = {}
 	farm.lastUnsheatheAt   = 0
 	farm.lastExecuteAt     = 0
 	farm.lastPromptAt      = 0
@@ -359,7 +358,6 @@ return function(ctx)
 		kneelSeenAt     = 0,
 		retreatAnchor   = nil,
 		emptyGrounds    = {},
-		skillCursor     = 0,
 		lastStoryDiagAt = 0,
 		lastVeilCastAt  = 0,
 	}
@@ -462,7 +460,6 @@ return function(ctx)
 	farm.resetInstaKillState = resetInstaKillState
 	farm.isFarmRunning = isFarmRunning
 	farm.isPhoneJobsRequested = isPhoneJobsRequested
-	farm.slotCooldownUntil = slotCooldownUntil
 	farm.RaidHelper = RaidHelper
 	farm.missionState = missionState
 	farm.sustainState = sustainState

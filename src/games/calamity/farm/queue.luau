@@ -428,6 +428,7 @@ return function(ctx)
 		charge, sustainState.chargeWhy, sustainState.charge = Moves.shouldCharge(profile, {
 			now = now,
 			wantsEnergy = Moves.wantsEnergy(profile, ctx.Character.moveSettings()),
+			unpaid = now - (farm.moveUnpaidAt or -math.huge) < 10, -- the last fight ran out for some move
 			busy = getActivePickupCar() ~= nil or Movement.isLocalInCombat(myChar) or Automation.shouldYieldToDefense(now),
 		}, sustainState.charge or {})
 		if charge then

@@ -52,6 +52,7 @@ return {
                 require("./farm/core-finder"),
                 require("./farm/stats"),
                 require("./farm/targets"),
+                require("./farm/moves"),
                 require("./farm/insta-kill"),
                 require("./farm/raids"),
                 require("./farm/boss-core"),
