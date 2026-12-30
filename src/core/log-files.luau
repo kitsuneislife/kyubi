@@ -25,6 +25,8 @@ type LogFilesData = {
 	_clock: () -> number,
 	_folder: string,
 	_managed: boolean, -- can list and delete, so sessions get their own folder
+	_named: boolean, -- the folder is this copy's own
+	_emptied: boolean, -- the single folder lost the files of the last session
 	_ready: boolean,
 	_part: number,
 	_partText: string, -- the current part, only when it must be rewritten whole
@@ -39,6 +41,7 @@ type LogFilesData = {
 	_exports: number,
 	_pending: { string },
 	_pendingSize: number,
+	_lost: number, -- lines that found no room
 }
 
 local LogFiles = {}
@@ -48,7 +51,7 @@ export type LogFiles = typeof(setmetatable({} :: LogFilesData, LogFiles))
 
 local ROOT = "KyubiLogs"
 local SINGLE = "last" -- the only folder when old ones cannot be deleted
-local SESSION = "^%d%d%d%d%-%d%d%-%d%d_%d%d%-%d%d%-%d%d$"
+local SESSION = "^%d%d%d%d%-%d%d%-%d%d_%d%d%-%d%d%-%d%d%-?%d*$"
 local OWN_FILE = "^[%a]+%-%d+%.txt$"
 
 local KEEP_SESSIONS = 5 -- with the current one
@@ -71,6 +74,8 @@ function LogFiles.new(options: Options): LogFiles
 		_clock = options.clock,
 		_folder = ROOT .. "/" .. (if managed then options.stamp else SINGLE),
 		_managed = managed,
+		_named = false,
+		_emptied = false,
 		_ready = false,
 		_part = 1,
 		_partText = "",
@@ -85,6 +90,7 @@ function LogFiles.new(options: Options): LogFiles
 		_exports = 0,
 		_pending = {},
 		_pendingSize = 0,
+		_lost = 0,
 	}
 	return setmetatable(data, LogFiles)
 end
@@ -109,25 +115,47 @@ function LogFiles._sessions(self: LogFiles): { string }
 	return names
 end
 
--- Deletes only files this module names, then the folder: nothing the user put there.
-function LogFiles._deleteSession(self: LogFiles, name: string)
+-- Deletes only files this module names, then the folder: nothing the user put there. False when
+-- something of ours stays; it must not keep the other sessions from being deleted.
+function LogFiles._deleteSession(self: LogFiles, name: string): boolean
 	local folder = ROOT .. "/" .. name
-	for _, path in (self._fs.list :: any)(folder) do
-		local file = lastName(path)
-		if string.find(file, OWN_FILE) then
-			(self._fs.delete :: any)(folder .. "/" .. file)
+	local gone = true
+	local ok = pcall(function()
+		for _, path in (self._fs.list :: any)(folder) do
+			local file = lastName(path)
+			if string.find(file, OWN_FILE) and not pcall(self._fs.delete :: any, folder .. "/" .. file) then
+				gone = false
+			end
 		end
-	end
-	if #(self._fs.list :: any)(folder) == 0 then
-		(self._fs.deleteFolder :: any)(folder)
-	end
+		if #(self._fs.list :: any)(folder) == 0 then
+			(self._fs.deleteFolder :: any)(folder)
+		end
+	end)
+	return ok and gone
 end
 
 function LogFiles._makeFolder(self: LogFiles, path: string)
 	local isFolder = self._fs.isFolder
-	if not (isFolder and isFolder(path)) then
+	if not isFolder then
+		pcall(self._fs.makeFolder :: any, path) -- it may exist; the write tells if it does not
+	elseif not isFolder(path) then
 		(self._fs.makeFolder :: any)(path)
 	end
+end
+
+-- Another client on this computer may have started in the same second.
+function LogFiles._chooseFolder(self: LogFiles)
+	local isFolder = self._fs.isFolder
+	if self._named or not self._managed or not isFolder then
+		return
+	end
+	local first = self._folder
+	local copy = 1
+	while isFolder(self._folder) and copy < 100 do
+		copy += 1
+		self._folder = first .. "-" .. copy
+	end
+	self._named = true
 end
 
 -- Without a way to list and delete, one folder is used again: its old files are emptied.
@@ -154,6 +182,7 @@ function LogFiles._prepare(self: LogFiles)
 		return
 	end
 	self:_makeFolder(ROOT)
+	self:_chooseFolder()
 	if self._managed then
 		-- an old folder that cannot be deleted must not cost this session its log
 		pcall(function()
@@ -166,10 +195,25 @@ function LogFiles._prepare(self: LogFiles)
 		end)
 	end
 	self:_makeFolder(self._folder)
-	if not self._managed then
+	if not self._managed and not self._emptied then
+		self._emptied = true
 		self:_emptySingle()
 	end
 	self._ready = true
+end
+
+function LogFiles._partPath(self: LogFiles, part: number): string
+	-- one shared folder must reuse its names, since nothing there can be deleted for sure
+	local index = if self._managed then part else (part - 1) % KEEP_PARTS + 1
+	return ("%s/log-%d.txt"):format(self._folder, index)
+end
+
+function LogFiles._nextPart(self: LogFiles)
+	self._part += 1
+	self._partSize, self._partText = 0, ""
+	if self._managed and self._part > KEEP_PARTS then
+		pcall(self._fs.delete :: any, self:_partPath(self._part - KEEP_PARTS)) -- the user may have deleted it
+	end
 end
 
 -- Runs `work`; after three failures in a row the files stop for this session.
@@ -183,6 +227,9 @@ function LogFiles._try(self: LogFiles, work: () -> ()): boolean
 		return true
 	end
 	self._ready = false
+	if self._fs.append and self._partSize > 0 then
+		self:_nextPart() -- the file may be gone, and some executors append only to one that exists
+	end
 	self._failures += 1
 	if self._failures >= MAX_FAILURES then
 		self._stopped = "Saving failed, so the log stays in memory"
@@ -191,20 +238,10 @@ function LogFiles._try(self: LogFiles, work: () -> ()): boolean
 	return false
 end
 
-function LogFiles._partPath(self: LogFiles, part: number): string
-	-- one shared folder must reuse its names, since nothing there can be deleted for sure
-	local index = if self._managed then part else (part - 1) % KEEP_PARTS + 1
-	return ("%s/log-%d.txt"):format(self._folder, index)
-end
-
 function LogFiles._writePart(self: LogFiles, text: string)
 	local writeFile = self._fs.write :: any
 	if self._partSize > 0 and self._partSize + #text > self._partLimit then
-		self._part += 1
-		self._partSize, self._partText = 0, ""
-		if self._managed and self._part > KEEP_PARTS then
-			pcall(self._fs.delete :: any, self:_partPath(self._part - KEEP_PARTS)) -- the user may have deleted it
-		end
+		self:_nextPart()
 	end
 	local append = self._fs.append
 	if append and self._partSize > 0 then
@@ -222,9 +259,10 @@ function LogFiles.add(self: LogFiles, lines: { string })
 	if self._stopped then
 		return
 	end
-	for _, line in lines do
+	for index, line in lines do
 		if self._pendingSize + #line + 1 > MAX_PENDING then
-			break -- the disk is not keeping up; the memory still has the lines
+			self._lost += #lines - index + 1 -- the disk is not keeping up; the memory still has the lines
+			break
 		end
 		self._pendingSize += #line + 1
 		table.insert(self._pending, line)
@@ -239,13 +277,16 @@ function LogFiles.flush(self: LogFiles, now: boolean?)
 	end
 	self._flushedAt = clock
 	local text = table.concat(self._pending, "\n") .. "\n"
+	if self._lost > 0 then
+		text ..= ("(%d lines did not fit in this file)\n"):format(self._lost)
+	end
 	local ok = self:_try(function()
 		self:_prepare()
 		self:_writePart(text)
 	end)
 	if ok then
 		table.clear(self._pending)
-		self._pendingSize = 0
+		self._pendingSize, self._lost = 0, 0
 	end
 end
 
@@ -284,24 +325,26 @@ end
 -- Deletes every saved log, and starts over when saving had stopped after failures.
 function LogFiles.clear(self: LogFiles): boolean
 	table.clear(self._pending)
-	self._pendingSize = 0
+	self._pendingSize, self._lost = 0, 0
 	if not self._fs.write or not self._fs.makeFolder then
 		return true
 	end
 	self._stopped, self._failures = nil, 0
 	self._part, self._partSize, self._partText = 1, 0, ""
 	self._ready = false
-	return self:_try(function()
+	local gone = true
+	local ok = self:_try(function()
 		self:_makeFolder(ROOT)
 		if self._managed then
 			for _, name in self:_sessions() do
-				self:_deleteSession(name)
+				gone = self:_deleteSession(name) and gone
 			end
 		else
 			self:_makeFolder(self._folder)
 			self:_emptySingle()
 		end
 	end)
+	return ok and gone
 end
 
 function LogFiles.status(self: LogFiles): (string, boolean)
