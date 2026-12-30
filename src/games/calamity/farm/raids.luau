@@ -1,6 +1,7 @@
 -- Joins and runs raids.
 return function(ctx)
 	local farm = ctx.farm
+	local RaidStart = require("./raid-start")
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local CollectionService = game:GetService("CollectionService")
@@ -24,12 +25,6 @@ return function(ctx)
 	-- ========================================================================
 	-- ACTIVITY SOLVERS (BOSSES, RAIDS, PHONE JOBS, BOUNTIES, VEILS, QUESTS)
 	-- ========================================================================
-	local RAID_NAME_TO_ID = {
-		["Disciplinary Pit (Endless)"] = "pit",
-		["Cursed Warehouse"]           = "vault",
-		["Ton Room"]                   = "ton",
-	}
-
 	-- Verified overworld compound anchors (PlaceVersion 1299 NegativityState) so StreamingEnabled
 	-- streams Workspace.Map.Setup.RaidZones in when approaching from across the map:
 	local RAID_STREAM_ANCHORS = {
@@ -150,6 +145,9 @@ return function(ctx)
 			return true
 		end
 
+		local wantId, refusal = RaidStart.chosen(S.farm.raidArena, tonumber(LocalPlayer:GetAttribute("Level")) or 1)
+		if not wantId then return false, refusal end
+
 		-- Outside Raid: cannot enter lobby while InCombat (EC-061)
 		if Movement.isLocalInCombat(myChar) then
 			local nearFoe, fHrp, fHp, fMax = scanNearestEnemy(myChar, myHrp.Position, 55, false, now)
@@ -160,25 +158,15 @@ return function(ctx)
 			return true
 		end
 
-		local wantId = RAID_NAME_TO_ID[tostring(S.farm.raidArena or "")] or "pit"
-		local myLv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
-		if wantId == "ton" and myLv < 40 then -- EC-063
-			wantId = "pit"
-		end
-
-		local bestZone, bestZonePos, bestDist = nil, nil, math.huge
+		local bestZonePos, bestDist = nil, math.huge
 		for _, z in ipairs(CollectionService:GetTagged("RaidZone")) do
 			if z:IsDescendantOf(Workspace) then
-				local zId = tostring(z:GetAttribute("Raid") or z:GetAttribute("RaidId") or z.Name):lower()
-				if zId:find(wantId, 1, true) or bestZone == nil then
+				if RaidStart.isEntranceOf(z:GetAttribute("Raid") or z:GetAttribute("RaidId") or z.Name, wantId) then
 					local p = Movement.getModelPos(z)
-					if p then
-						local matchScore = zId:find(wantId, 1, true) and (p - myHrp.Position).Magnitude or ((p - myHrp.Position).Magnitude + 10000)
-						if matchScore < bestDist then
-							bestDist = matchScore
-							bestZone = z
-							bestZonePos = p
-						end
+					local d = p and (p - myHrp.Position).Magnitude or math.huge
+					if d < bestDist then
+						bestDist = d
+						bestZonePos = p
 					end
 				end
 			end
@@ -193,7 +181,7 @@ return function(ctx)
 				Automation.status = ("Heading to Raid compound (%dm)"):format(math.floor(streamDist + 0.5))
 				return true
 			end
-			return false
+			return false, "Raid entrance not found"
 		end
 
 		local rawDist = (bestZonePos - myHrp.Position).Magnitude
