@@ -13,6 +13,10 @@ cd "$root"
 
 mkdir -p dist
 darklua process --config build/.darklua.json src/main.luau dist/calamity.luau
+# The bundle starts with the modules, so repeat main.luau's header on top: the
+# hub's reload code recognises a saved copy by it (src/core/reload.luau).
+{ head -n 4 src/main.luau; cat dist/calamity.luau; } > dist/calamity.tmp
+mv dist/calamity.tmp dist/calamity.luau
 cp dist/calamity.luau calamity
 
 for out in dist/calamity.luau calamity; do
