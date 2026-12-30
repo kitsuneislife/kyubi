@@ -131,7 +131,8 @@ return function(ctx)
 		return list
 	end
 
-	-- Who attacked us: an attack about to land, or a hit nobody announced, charged to the closest enemy
+	-- Who attacked us: an attack about to land, or a hit nobody announced, charged to the closest enemy.
+	-- Health lost outside combat is a fall or a poison, not a hit
 	local HURT_US_SEC, HIT_MIN, HITTER_REACH = 8, 1.5, 30
 	local hurtUsAt = setmetatable({}, { __mode = "k" })
 	local lastHealth, lastHealthAt = nil, 0
@@ -144,7 +145,9 @@ return function(ctx)
 		local hum = myChar:FindFirstChildOfClass("Humanoid")
 		local health = hum and hum.Health
 		-- An old reading says nothing about when the health was lost
-		if health and lastHealth and now - lastHealthAt < 1 and lastHealth - health >= HIT_MIN then
+		if health and lastHealth and now - lastHealthAt < 1 and lastHealth - health >= HIT_MIN
+			and ctx.Movement.isLocalInCombat(myChar)
+		then
 			local root, closest, closestDist = GameAdapter.getModelRoot(myChar), nil, HITTER_REACH
 			for _, foe in ipairs(hostiles) do
 				local dist = root and (foe.hrp.Position - root.Position).Magnitude or math.huge
@@ -156,11 +159,7 @@ return function(ctx)
 	end
 
 	local function hasAreaMoveReady()
-		local settings = ctx.Character.moveSettings()
-		for _, move in ipairs(ctx.Character.profile().moves) do
-			if move.kind == "area" and move.ready and Moves.isAllowed(move, settings) then return true end
-		end
-		return false
+		return Moves.hasReady(ctx.Character.profile(), ctx.Character.moveSettings(), "area")
 	end
 
 	local GROUP_RADIUS = 10
