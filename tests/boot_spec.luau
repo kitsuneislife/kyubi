@@ -711,8 +711,10 @@ test("veil quest: without cursed energy the next quest gets its turn", function(
 	clean(s, "veil without energy")
 end)
 
-test("after a server change: the published file when no copy is on disk", function()
-	local s = booted()
+test("after a server change: always the published file, whatever is on disk", function()
+	local store = Scenario.newStore()
+	store.files["KyubiHub.lua"] = "-- KyubiHub.lua (client-side Luau): an old copy"
+	local s = booted({ store = store })
 	local loader, note = s.ctx().hub.findReloadLoader()
 	assert(note == "published file", "reload from: " .. tostring(note))
 	assert(loader:find("kitsuneislife/kyubi/refs/heads/main/calamity", 1, true), loader)
