@@ -54,22 +54,14 @@ local function buildLine(ctx: any, parent: any, activity: Model.Activity, line: 
 		Size = UDim2.fromOffset(28, 0),
 		TextSize = 26,
 	})
-	local open = Make.new("TextButton", {
-		Text = "",
-		AutoButtonColor = false,
-		BackgroundTransparency = 1,
+	local words = Make.box(frame, {
 		Position = UDim2.fromOffset(34, 0),
 		Size = UDim2.new(1, -(34 + width + 12), 0, ctx.size.row),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		Parent = frame,
 	})
-	Make.list(open, 1)
-	Make.pad(open, 0, 0, 0, 9)
-	local name = Make.text(open, activity.name, { size = "section", weight = "Bold" }, { LayoutOrder = 1 })
-	local text = Make.text(open, "", { size = "small", color = "mute" }, { LayoutOrder = 2 })
-	Make.on(ctx.pageScope, open.Activated, function()
-		ctx.go({ page = Model.HOME, activity = activity.id })
-	end)
+	Make.list(words, 1)
+	Make.pad(words, 0, 0, 0, 9)
+	local name = Make.text(words, activity.name, { size = "section", weight = "Bold" }, { LayoutOrder = 1 })
+	local text = Make.text(words, "", { size = "small", color = "mute" }, { LayoutOrder = 2 })
 	local right = Make.new("Frame", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
@@ -169,58 +161,30 @@ local function buildOrder(ctx: any, parent: any, heading: any, add: (Model.Activ
 		add(ctx.model.activityById[id], line(id, i))
 	end
 	local titled = false
-	for _, activity in if editable then ctx.model.activities else {} do
-		if not activity.toggle and not table.find(order, activity.id) then
+	for _, id in if editable then ctx:get(ctx.model.order) else {} do
+		if not table.find(order, id) then
 			if not titled then
 				titled = true
 				heading(parent, "Not in the order")
 			end
-			add(activity, line(activity.id, nil))
+			add(ctx.model.activityById[id], line(id, nil))
 		end
 	end
-end
-
-local function buildErrands(ctx: any, parent: any, heading: any, add: (Model.Activity, Line) -> ())
-	local titled = false
-	for _, activity in ctx.model.activities do
-		if activity.toggle then
-			if not titled then
-				titled = true
-				heading(parent, "Along the way")
-				Make.text(parent, "Short errands between activities, never during a fight.", { color = "mute" })
-			end
-			add(activity, {
-				side = "toggle",
-				on = function()
-					return ctx:get(activity.toggle)
-				end,
-				press = function()
-					ctx:request(activity.toggle, not ctx:get(activity.toggle))
-				end,
-			})
-		end
-	end
-end
-
--- The activities whose settings belong to the chosen goal.
-local function shown(ctx: any): { string }
-	local model = ctx.model
-	return if model.goal then model.shows[ctx:get(model.goal)] or {} else {}
 end
 
 -- What the page is built from; when it changes the page is rebuilt instead of refreshed.
 function Plan.shape(ctx: any): string
 	local order, editable = ctx:plan()
-	local parts = { tostring(ctx.arranging), tostring(editable), table.concat(order, " "), table.concat(shown(ctx), " ") }
+	local parts = { tostring(ctx.arranging), tostring(editable), table.concat(order, " ") }
 	for _, step in ctx.status.steps do
 		table.insert(parts, step.text .. (step.why or "") .. (if step.action then step.action.label else ""))
 	end
 	return table.concat(parts, "|")
 end
 
--- heading(parent, text, linkText?, onLink?) and addRows(list) come from page.luau.
+-- heading(parent, text, linkText?, onLink?) comes from page.luau.
 -- Returns the refreshers.
-function Plan.build(ctx: any, parent: any, heading: any, addRows: any): { () -> () }
+function Plan.build(ctx: any, parent: any, heading: any): { () -> () }
 	local refreshers: { () -> () } = {}
 	local function add(activity: Model.Activity, line: Line)
 		table.insert(refreshers, buildLine(ctx, parent, activity, line))
@@ -235,15 +199,6 @@ function Plan.build(ctx: any, parent: any, heading: any, addRows: any): { () -> 
 	end
 	if ctx.model.order then
 		buildOrder(ctx, parent, heading, add)
-	end
-	for _, id in shown(ctx) do
-		local activity = ctx.model.activityById[id]
-		heading(parent, activity.name .. " settings")
-		addRows(ctx.model.activityRows[id])
-	end
-	local order, editable = ctx:plan()
-	if editable or #order > 0 then
-		buildErrands(ctx, parent, heading, add)
 	end
 	return refreshers
 end

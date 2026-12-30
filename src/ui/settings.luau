@@ -1,10 +1,14 @@
 --!strict
 -- Settings that belong to the window itself, for every game. The game's settings module adds
 -- them to its own list, so one store holds and saves everything.
-local Settings = {}
+local SETUP, SECTION = "Setup", "This menu"
+
+local Settings = { PAGE = SETUP }
 
 Settings.entries = {
 	{
+		page = SETUP,
+		section = SECTION,
 		id = "UiHideKey",
 		type = "key",
 		label = "Show or hide the menu",
@@ -12,6 +16,8 @@ Settings.entries = {
 		default = "RightShift",
 	},
 	{
+		page = SETUP,
+		section = SECTION,
 		id = "UiPauseKey",
 		type = "key",
 		label = "Pause or resume",
@@ -19,6 +25,8 @@ Settings.entries = {
 		default = "None",
 	},
 	{
+		page = SETUP,
+		section = SECTION,
 		id = "UiScale",
 		type = "number",
 		label = "Menu size",
@@ -30,6 +38,8 @@ Settings.entries = {
 		unit = "%",
 	},
 	{
+		page = SETUP,
+		section = SECTION,
 		id = "UiReduceMotion",
 		type = "toggle",
 		label = "No animations",
@@ -38,23 +48,17 @@ Settings.entries = {
 	},
 } :: { any }
 
--- Added at the end of the Setup page.
-Settings.section = {
-	title = "This menu",
-	rows = {
-		"UiHideKey",
-		"UiPauseKey",
-		"UiScale",
-		"UiReduceMotion",
-		{
-			type = "action",
-			id = "UiClose",
-			label = "Close kyubi",
-			desc = "Stops every feature and removes the menu. Your settings are kept.",
-			button = "Close",
-			confirm = "Close kyubi?",
-		},
-	} :: { any },
-}
+Settings.rows = {
+	{
+		page = SETUP,
+		section = SECTION,
+		type = "action",
+		id = "UiClose",
+		label = "Close kyubi",
+		desc = "Stops every feature and removes the menu. Your settings are kept.",
+		button = "Close",
+		confirm = "Close kyubi?",
+	},
+} :: { any }
 
 return Settings

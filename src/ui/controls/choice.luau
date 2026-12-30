@@ -1,7 +1,6 @@
 --!strict
 -- One of several, or several of several. Up to four short options sit in the row; longer lists
 -- open under it, so nothing floats over the page or gets cut off.
-local Format = require("../format")
 local Make = require("../make")
 local Scope = require("../../core/scope")
 local Model = require("../model")
@@ -15,7 +14,7 @@ local Choice = {}
 
 local function isShort(setting: Model.Row): boolean
 	local options = setting.options :: { any }
-	if setting.type == "set" or #options > 4 then
+	if setting.type == "set" or setting.dynamic or #options > 4 then
 		return false
 	end
 	local letters = 0
@@ -51,8 +50,8 @@ end
 
 local function addButtons(ctx: any, scope: Scope.Scope, parent: any, setting: Model.Row): { Item }
 	local items = {}
-	for i, option in setting.options or {} do
-		local b = Make.button(parent, option.label, { back = "field" }, {
+	for i, option in ctx:options(setting.id) do
+		local b = Make.button(parent, if option.available then option.label else option.label .. " (not here now)", { back = "field" }, {
 			LayoutOrder = i,
 			Size = UDim2.fromOffset(0, ctx.size.control),
 			AutomaticSize = Enum.AutomaticSize.X,
@@ -118,7 +117,7 @@ local function buildList(ctx: any, row: any, setting: Model.Row): (any) -> ()
 		scope = life
 		local panel = life:add(Make.box(row.wide))
 		Make.list(panel, 6)
-		local filter = if #setting.options > FILTER_ABOVE then addFilter(ctx, panel) else nil
+		local filter = if #ctx:options(setting.id) > FILTER_ABOVE then addFilter(ctx, panel) else nil
 		local shower, items = Choice.flow(ctx, life, panel, setting)
 		show = shower
 		if filter then
@@ -131,7 +130,7 @@ local function buildList(ctx: any, row: any, setting: Model.Row): (any) -> ()
 		end
 	end
 	local function refresh(current: any)
-		value.Text = Format.value(setting, current)
+		value.Text = ctx:words(setting, current)
 		if show then
 			show(current)
 		end

@@ -1,5 +1,5 @@
 --!strict
--- Builds whatever the right side shows: the plan, one activity, a page of settings, or matches.
+-- Builds whatever the right side shows: the Farm page, a page of settings, or matches.
 local Choice = require("./controls/choice")
 local Field = require("./controls/field")
 local Make = require("./make")
@@ -12,7 +12,7 @@ local Toggle = require("./controls/toggle")
 
 local MAX_MATCHES = 30
 
-export type Route = { page: string, activity: string?, query: string? }
+export type Route = { page: string, query: string? }
 
 local function fixed(width: number): (...any) -> number
 	return function()
@@ -36,9 +36,8 @@ function Page.new(ctx: any, scroll: any): any
 	return setmetatable({
 		ctx = ctx,
 		scroll = scroll,
-		index = Search.index(ctx.model),
 		refreshers = {},
-		shape = nil,
+		shape = "",
 		route = { page = Model.HOME },
 	}, Page)
 end
@@ -80,51 +79,11 @@ function Page.addRows(self: any, list: { Model.Placed })
 	end
 end
 
-function Page.buildActivity(self: any, activity: Model.Activity)
-	local ctx, scroll = self.ctx, self.scroll
-	local top = Make.box(scroll)
-	Make.pad(top, 0, 10, 0, 2)
-	local back = Make.button(top, "Back", { color = "mute", weight = "Regular" }, {
-		Size = UDim2.fromOffset(44, ctx.size.control),
-	})
-	Make.on(ctx.pageScope, back.Activated, function()
-		ctx.go({ page = Model.HOME })
-	end)
-	Make.text(top, activity.name, { size = "title", weight = "ExtraBold" }, {
-		Position = UDim2.fromOffset(54, 0),
-		Size = UDim2.new(1, -130, 0, ctx.size.control),
-		TextYAlignment = Enum.TextYAlignment.Center,
-	})
-	if activity.toggle then
-		local side = Make.new("Frame", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.fromScale(1, 0),
-			Size = UDim2.fromOffset(if ctx.touch then 62 else 54, ctx.size.control),
-			Parent = top,
-		})
-		local show = Toggle.of(ctx, side, activity.toggle)
-		table.insert(self.refreshers, function()
-			show(ctx:get(activity.toggle))
-		end)
-	end
-	Make.text(scroll, activity.about, { color = "mute" })
-	local now = Make.text(scroll, "", { weight = "SemiBold" })
-	table.insert(self.refreshers, function()
-		local live = ctx.status.activities[activity.id]
-		local on = if activity.toggle then ctx:get(activity.toggle) else table.find((ctx:plan()), activity.id) ~= nil
-		now.Text = "Right now: " .. (if live and live.text then live.text elseif on then "ready" else "not in use")
-	end)
-	local rows = ctx.model.activityRows[activity.id]
-	self:addRows(rows)
-	if #rows == 0 then
-		Make.text(scroll, "Nothing else to set here.", { color = "mute" })
-	end
-end
-
 function Page.buildMatches(self: any, query: string)
 	local ctx, scroll = self.ctx, self.scroll
-	local hits = Search.find(self.index, query)
+	local hits = Search.find(Search.index(ctx.model, function(id: string)
+		return ctx:options(id)
+	end), query)
 	if #hits == 0 then
 		heading(ctx, scroll, "No setting matches that")
 		Make.text(scroll, "Try a word for what it does, like speed or boss.", { color = "mute" })
@@ -139,26 +98,40 @@ function Page.buildMatches(self: any, query: string)
 	end
 end
 
+function Page._shown(self: any): { Model.Placed }
+	local ctx = self.ctx
+	return Model.shown(ctx.model, self.route.page, function(id: string): boolean
+		return ctx.store:status(id).shown
+	end)
+end
+
+-- What the page is built from; when it changes the page is rebuilt instead of refreshed.
+function Page._shape(self: any): string
+	if self.route.query then
+		return ""
+	end
+	local parts = { if self.route.page == Model.HOME then Plan.shape(self.ctx) else "" }
+	for _, item in self:_shown() do
+		table.insert(parts, item.section or item.row.id)
+	end
+	return table.concat(parts, "|")
+end
+
 function Page.build(self: any)
 	local ctx, scroll, route = self.ctx, self.scroll, self.route
 	ctx.pageScope:clean()
 	ctx.pageScope = ctx.scope:child("page")
 	Make.clear(scroll)
-	self.refreshers, self.shape = {}, nil
+	self.refreshers, self.shape = {}, self:_shape()
 	if route.query then
 		self:buildMatches(route.query)
-	elseif route.activity then
-		self:buildActivity(ctx.model.activityById[route.activity])
-	elseif route.page == Model.HOME then
-		self.shape = Plan.shape(ctx)
-		local rest = Plan.build(ctx, scroll, function(...)
-			heading(ctx, ...)
-		end, function(list)
-			self:addRows(list)
-		end)
-		table.move(rest, 1, #rest, #self.refreshers + 1, self.refreshers)
 	else
-		self:addRows(ctx.model.pageRows[route.page])
+		if route.page == Model.HOME then
+			self.refreshers = Plan.build(ctx, scroll, function(...)
+				heading(ctx, ...)
+			end)
+		end
+		self:addRows(self:_shown())
 	end
 	-- Children are laid out in the order they were made.
 	for i, child in scroll:GetChildren() do
@@ -169,7 +142,7 @@ function Page.build(self: any)
 end
 
 function Page.refresh(self: any)
-	if self.shape and self.shape ~= Plan.shape(self.ctx) then
+	if self.shape ~= self:_shape() then
 		self:build()
 	end
 	for _, refresh in self.refreshers do

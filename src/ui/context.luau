@@ -39,12 +39,24 @@ function Context.get(self: any, id: string): any
 	return self.store:get(id)
 end
 
+-- The options now: the game may add or lose some while it runs.
+function Context.options(self: any, id: string): { any }
+	return self.store:optionsFor(id)
+end
+
+function Context.words(self: any, setting: Model.Row, value: any): string
+	return Format.value(setting, value, if setting.options then self:options(setting.id) else nil)
+end
+
 -- Why the row has no effect right now, and whether its control is disabled for that reason.
 function Context.blocked(self: any, id: string): (string?, boolean)
 	if self.model.settings.byId[id] then
 		local row = self.store:status(id)
 		if row.text then
 			return Format.sentence(row.text), not row.enabled
+		elseif not row.shown then
+			local when = Model.usedWhen(self.model, self.model.byId[id])
+			return if when then Format.sentence(when) else nil, false
 		end
 	end
 	local held = self.status.held[id]
@@ -52,12 +64,12 @@ function Context.blocked(self: any, id: string): (string?, boolean)
 end
 
 -- What needs a yes before it is set: a risky toggle, or a risky option.
-local function riskOf(setting: Model.Row, value: any): (string?, string)
+local function riskOf(ctx: any, setting: Model.Row, value: any): (string?, string)
 	if setting.type == "toggle" then
 		return if value then setting.risk else nil, setting.label
 	end
-	local option = Model.option(setting, value)
-	return if option then option.risk else nil, Format.value(setting, value)
+	local option = Model.option({ options = if setting.options then ctx:options(setting.id) else nil }, value)
+	return if option then option.risk else nil, ctx:words(setting, value)
 end
 
 function Context.request(self: any, id: string, given: any)
@@ -71,7 +83,7 @@ function Context.request(self: any, id: string, given: any)
 		self.notify({ title = setting.label .. " can't change now", text = reason, again = true })
 		return
 	end
-	local risk, name = riskOf(setting, value)
+	local risk, name = riskOf(self, setting, value)
 	if not risk then
 		self.store:set(id, value)
 		return
@@ -111,7 +123,9 @@ function Context.guard(self: any, name: string, fn: ((...any) -> ())?, ...: any)
 	local args = table.pack(...)
 	task.spawn(function()
 		local ok, err = pcall(fn, table.unpack(args, 1, args.n))
-		if not ok then
+		if ok then
+			self.changed()
+		else
 			warn("[kyubi] " .. name .. ": " .. tostring(err))
 			if not self.scope:isClosed() then
 				self.notify({ title = name .. " failed", text = tostring(err), kind = "error", again = true })

@@ -6,16 +6,16 @@ type Entry = { row: Model.Row, at: number, name: string, rest: string }
 
 local Search = {}
 
-function Search.index(model: Model.Model): { Entry }
+function Search.index(model: Model.Model, optionsOf: (id: string) -> { any }): { Entry }
 	local index = {}
 	for i, row in model.rows do
-		-- Keys are found through their toggle, the order through the Plan page.
+		-- Keys are found through their toggle, the order through the Farm page.
 		if not model.keyOf[row.id] and row.id ~= model.order and row.id ~= model.on then
 			local words = { row.desc or "", model.path[row.id] }
 			for _, need in row.needs or {} do
 				table.insert(words, model.byId[need].label)
 			end
-			for _, option in row.options or {} do
+			for _, option in if row.options then optionsOf(row.id) else {} do
 				table.insert(words, option.label)
 			end
 			table.insert(index, {

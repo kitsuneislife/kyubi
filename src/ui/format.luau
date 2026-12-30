@@ -19,9 +19,9 @@ function Format.key(name: string?): string
 	return (string.gsub(name, "(%l)(%u)", "%1 %2"))
 end
 
-local function names(setting: any, value: any): { string }
+local function names(options: { any }, value: any): { string }
 	local list = {}
-	for _, option in setting.options do
+	for _, option in options do
 		if value == option.key or (type(value) == "table" and value[option.key]) then
 			table.insert(list, option.label)
 		end
@@ -29,8 +29,10 @@ local function names(setting: any, value: any): { string }
 	return list
 end
 
-function Format.value(setting: any, value: any): string
+-- options: the ones on offer now, when they are not the declared ones.
+function Format.value(setting: any, value: any, offered: { any }?): string
 	local kind = setting.type
+	local options = offered or setting.options
 	if kind == "toggle" then
 		return if value then "On" else "Off"
 	elseif kind == "number" then
@@ -40,13 +42,13 @@ function Format.value(setting: any, value: any): string
 		end
 		return Format.number(value) .. (if string.sub(unit, 1, 1) == "%" then "" else " ") .. unit
 	elseif kind == "choice" then
-		return names(setting, value)[1] or tostring(value)
+		return names(options, value)[1] or tostring(value)
 	elseif kind == "set" then
-		local count = #names(setting, value)
+		local count = #names(options, value)
 		if count == 0 then
 			return "None"
 		end
-		return if count == #setting.options then "All" else count .. " of " .. #setting.options
+		return if count == #options then "All" else count .. " of " .. #options
 	elseif kind == "key" then
 		return Format.key(value)
 	end
@@ -61,7 +63,7 @@ function Format.default(setting: any): string?
 	local value = Schema.validate(setting, setting.default)
 	local text = Format.value(setting, value)
 	if setting.type == "set" then
-		local list = names(setting, value)
+		local list = names(setting.options, value)
 		if #list > 0 and #list < 4 and #list < #setting.options then
 			text = table.concat(list, ", ")
 		end

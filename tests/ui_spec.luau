@@ -28,44 +28,48 @@ local function eq(got, want)
 end
 
 -- A small piece of the Calamity settings, with real ids, limits and defaults.
+local ACTIVITIES = {
+	{ key = "boss", label = "Boss Farm", about = "Fights bosses." },
+	{ key = "side", label = "Side Quests", about = "Takes side quests." },
+	{ key = "jobs", label = "Phone Jobs", about = "Answers calls." },
+}
 local function entries(): any
 	return {
 		{
 			id = "FarmGoal", type = "choice", label = "Goal", desc = "What your character works on.", default = "Off",
 			options = { { key = "Off", label = "Off" }, { key = "Bosses", label = "Farm Bosses" }, { key = "Custom", label = "Custom" } },
 		},
-		{
-			id = "FarmQueue", type = "order", label = "Order", desc = "First matters most.", default = { "boss", "side", "jobs" },
-			options = { { key = "boss", label = "Boss Farm" }, { key = "side", label = "Side Quests" }, { key = "jobs", label = "Phone Jobs" } },
-		},
-		{
-			id = "FarmQueueOn", type = "set", label = "Used", desc = "What runs.", default = { "boss", "side" },
-			options = { { key = "boss", label = "Boss Farm" }, { key = "side", label = "Side Quests" }, { key = "jobs", label = "Phone Jobs" } },
-		},
-		{ id = "FarmAutoStats", type = "toggle", label = "Spend points", desc = "On or off.", default = false },
+		{ id = "FarmQueue", type = "order", label = "Order", desc = "First matters most.", default = { "boss", "side", "jobs" }, options = ACTIVITIES },
+		{ id = "FarmQueueOn", type = "set", label = "Used", desc = "What runs.", default = { "boss", "side" }, options = ACTIVITIES },
 		{
 			id = "FarmBossTargets", type = "set", label = "Bosses to fight", desc = "Others are ignored.", default = { "Choso", "Jogo" },
+			page = "Farm", section = "Boss Farm", dynamic = true,
+			shownFor = { { id = "FarmGoal", is = { "Bosses" } }, { id = "FarmQueueOn", is = { "boss" } } },
 			options = { { key = "Choso", label = "Choso" }, { key = "Jogo", label = "Jogo" }, { key = "Sukuna", label = "Sukuna" } },
 		},
-		{ id = "ParryEnabled", type = "toggle", label = "Auto Parry", desc = "Blocks attacks.", default = false },
+		{ id = "FarmAutoStats", type = "toggle", label = "Spend points", desc = "On or off.", default = false, page = "Farm", section = "Along the way" },
+		{ id = "ParryEnabled", type = "toggle", label = "Auto Parry", desc = "Blocks attacks.", default = false, key = "ParryKey", page = "Combat", section = "Defence" },
 		{ id = "ParryKey", type = "key", label = "Auto Parry key", desc = "Flips it.", default = "None" },
 		{
-			id = "ParryLeadMs", type = "number", label = "Timing", desc = "Raise it if parries come late.",
+			id = "InstaKillEnabled", type = "toggle", label = "Insta Kill", desc = "Finishes hurt enemies.", default = false,
+			risk = "The server can notice this.", page = "Combat", section = "Insta Kill",
+		},
+		{
+			id = "ParryLeadMs", type = "number", label = "Timing", desc = "Raise it if parries come late.", page = "Combat", section = "Defence",
 			default = 18, min = -25, max = 60, step = 1, unit = "ms", needs = { "ParryEnabled" },
 		},
 		{
-			id = "ParryMode", type = "choice", label = "How to defend", desc = "What it presses.", default = "Smart",
+			id = "ParryMode", type = "choice", label = "How to defend", desc = "What it presses.", default = "Smart", page = "Combat", section = "Defence",
 			options = { { key = "Smart", label = "Parry and dodge" }, { key = "Parry", label = "Parry Only" } },
 		},
-		{ id = "InstaKillEnabled", type = "toggle", label = "Insta Kill", desc = "Finishes hurt enemies.", default = false, risk = "The server can notice this." },
 	}
 end
 local function layout(): any
 	return {
+		pages = { "Combat" },
 		goal = "FarmGoal",
 		order = "FarmQueue",
 		on = "FarmQueueOn",
-		shows = { Bosses = { "boss" } },
 		plan = function(get)
 			local goal = get("FarmGoal")
 			if goal == "Custom" then
@@ -73,24 +77,10 @@ local function layout(): any
 			end
 			return if goal == "Bosses" then { "boss", "side" } else {}
 		end,
-		activities = {
-			{ id = "boss", name = "Boss Farm", about = "Fights bosses.", rows = { "FarmBossTargets" } },
-			{ id = "side", name = "Side Quests", about = "Takes side quests." },
-			{ id = "jobs", name = "Phone Jobs", about = "Answers calls." },
-			{ id = "stats", name = "Spend points", about = "Goes to a shrine.", toggle = "FarmAutoStats" },
-		},
-		keys = { ParryEnabled = "ParryKey" },
-		pages = {
-			{
-				name = "Fight",
-				sections = {
-					{ title = "Defence", rows = { "ParryEnabled", "ParryLeadMs", "ParryMode" } },
-					{
-						title = "Insta Kill",
-						rows = { "InstaKillEnabled", { type = "action", id = "Clear", label = "Clear the log", desc = "Resets it.", button = "Clear" } },
-					},
-				},
-			},
+		rows = {
+			{ type = "info", id = "Timers", label = "Boss timers", with = "FarmBossTargets" },
+			{ type = "info", id = "Build", label = "Your build", page = "Combat", section = "Defence", first = true },
+			{ type = "action", id = "Clear", label = "Clear the log", desc = "Resets it.", button = "Clear", page = "Combat", section = "Log" },
 		},
 	}
 end
@@ -109,36 +99,44 @@ test("a layout that hides, repeats or invents a setting is refused", function()
 		for _, e in list do
 			byId[e.id] = e
 		end
-		change(where, byId, where.pages[1].sections[1].rows)
+		change(where, byId)
 		local ok, err = pcall(function()
 			Model.build(Schema.new(list), where)
 		end)
 		assert(not ok and string.find(tostring(err), problem, 1, true), problem .. " / " .. tostring(err))
 	end
-	rejects("not shown anywhere", function(_, _, rows) table.remove(rows, 3) end)
-	rejects("shown twice", function(_, _, rows) table.insert(rows, "FarmBossTargets") end)
-	rejects("is not a setting", function(_, _, rows) table.insert(rows, "Nope") end)
-	rejects("no description or button text", function(l) l.pages[1].sections[2].rows[2].button = nil end)
+	rejects("on a page that does not exist: nil", function(_, s) s.ParryMode.page = nil end)
+	rejects("on a page that does not exist: Combat", function(l) l.pages = {} end)
+	rejects("has no section", function(_, s) s.ParryMode.section = nil end)
+	rejects("shown twice", function(l) l.rows[3].id = "Timers" end)
+	rejects("has the id of a setting", function(l) l.rows[3].id = "ParryMode" end)
+	rejects("a setting that does not exist", function(l) l.rows[1].with = "Nope" end)
+	rejects("no description or button text", function(l) l.rows[3].button = nil end)
 	rejects("risky and on by default", function(_, s) s.InstaKillEnabled.default = true end)
 	rejects("risky default", function(_, s) s.ParryMode.options[1].risk = "Bad." end)
-	rejects("not a setting of type toggle", function(l) l.activities[4].toggle = "ParryKey" end)
 	rejects("not a setting of type order", function(l) l.order = "FarmGoal" end)
-	rejects("not a setting of type key", function(l) l.keys.ParryEnabled = "ParryMode" end)
-	rejects("no goal shows", function(l) table.insert(l.activities, { id = "lost", name = "Lost", about = "Nowhere." }) end)
-	rejects("not an activity without a toggle", function(l) table.remove(l.activities, 3) end)
-	rejects("is not a goal", function(l) l.shows.Nope = { "boss" } end)
-	rejects("is not an activity", function(l) l.shows.Bosses = { "raid" } end)
+	rejects("which only the running order can show", function(l) l.order = nil end)
+	rejects("activity without a description", function(_, s) s.FarmQueue.options = { { key = "boss", label = "Boss" } } s.FarmQueue.default = { "boss" } end)
+	rejects("cannot be turned on", function(_, s) s.FarmQueueOn.options = { ACTIVITIES[1], ACTIVITIES[2] } end)
 end)
 
 test("rows keep their place, and controls of their own get no row", function()
-	local got = {}
-	for _, item in model.pageRows.Fight do
-		table.insert(got, item.section or item.row.id)
+	local function ids(page, values)
+		local out = {}
+		local get = getter(values)
+		for _, item in Model.shown(model, page, function(id) return Schema.status(model.settings, id, get).shown end) do
+			table.insert(out, item.section or item.row.id)
+		end
+		return out
 	end
-	eq(got, { "Defence", "ParryEnabled", "ParryLeadMs", "ParryMode", "Insta Kill", "InstaKillEnabled", "Clear" })
-	eq(model.path.ParryKey, "Fight, Defence")
+	eq(ids("Combat", {}), { "Defence", "Build", "ParryEnabled", "ParryLeadMs", "ParryMode", "Insta Kill", "InstaKillEnabled", "Log", "Clear" })
+	eq(ids("Farm", { FarmQueueOn = {} }), { "Along the way", "FarmAutoStats" })
+	eq(ids("Farm", { FarmGoal = "Bosses" }), { "Boss Farm", "FarmBossTargets", "Timers", "Along the way", "FarmAutoStats" })
+	eq(model.path.ParryKey, "Combat, Defence")
 	eq(model.path.FarmBossTargets, "Farm, Boss Farm")
 	eq(model.path.FarmGoal, "Farm")
+	eq(Model.usedWhen(model, model.byId.FarmBossTargets), "Only used when Goal is Farm Bosses, or the running order has Boss Farm")
+	eq(Model.usedWhen(model, model.byId.ParryMode), nil)
 end)
 
 test("the goal decides the plan, and only Custom can be rearranged", function()
@@ -164,7 +162,9 @@ test("a key belongs to one setting", function()
 end)
 
 test("search finds settings by name, description, option and place", function()
-	local index = Search.index(model)
+	local index = Search.index(model, function(id)
+		return model.byId[id].options
+	end)
 	local function first(query)
 		local hit = Search.find(index, query)[1]
 		return hit and hit.id
@@ -189,6 +189,7 @@ test("values read as words with units", function()
 	eq(Format.value(model.byId.ParryMode, "Smart"), "Parry and dodge")
 	eq(Format.value(model.byId.FarmBossTargets, {}), "None")
 	eq(Format.value(model.byId.FarmBossTargets, { Jogo = true }), "1 of 3")
+	eq(Format.value(model.byId.FarmBossTargets, { Yuta = true }, { { key = "Yuta", label = "Yuta" } }), "All")
 	eq(Format.default(model.byId.FarmBossTargets), "Default: Choso, Jogo.")
 	eq(Format.default(model.byId.ParryEnabled), "Default: off.")
 	eq(Format.default(model.byId.Clear), nil)
@@ -246,7 +247,7 @@ test("layout stays inside the screen", function()
 end)
 
 test("the window's own settings are complete", function()
-	Model.build(Schema.new(own.entries), { pages = { { name = "Setup", sections = { own.section } } } })
+	Model.build(Schema.new(own.entries), { pages = { own.PAGE }, rows = own.rows })
 end)
 
 test("text contrast is at least 4.5 to 1", function()

@@ -134,6 +134,9 @@ function Window._connect(self: any)
 	function ctx.lockScroll(on: boolean)
 		self.scroll.ScrollingEnabled = not on
 	end
+	function ctx.changed()
+		self:_refresh()
+	end
 	function ctx.show()
 		self:show()
 	end
@@ -308,23 +311,6 @@ function Window.info(self: any, id: string, value: any)
 	self:_setting(id, "info")
 	self.ctx.infos[id] = value
 	self:_refresh()
-end
-
--- Replaces the options of a choice or set, such as the travel destinations: { { key, label } }.
--- The page is rebuilt only when the list really changed.
-function Window.options(self: any, id: string, options: { any })
-	local setting = self.ctx.model.byId[id]
-	assert(setting and setting.options and #options > 0, tostring(id) .. " needs options")
-	local same = #options == #setting.options
-	for i, option in options do
-		local old = setting.options[i]
-		same = same and old.key == option.key and old.label == option.label
-	end
-	if not same then
-		setting.options = options
-		self.page:build()
-		self:_refresh()
-	end
 end
 
 function Window.onPress(self: any, id: string, fn: () -> ())
