@@ -1,22 +1,15 @@
--- Destinations, flight, teleport and walk speed.
--- Over 800 lines: moved verbatim by the split (ARC-5 exception).
+-- Destinations for Go There, boss timers and quest pins.
+local Places = require("../places")
+
 return function(ctx)
 	local scene = ctx.scene
-	local RunService = game:GetService("RunService")
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
-	local UserInputService = game:GetService("UserInputService")
 	local CollectionService = game:GetService("CollectionService")
 	local LocalPlayer = ctx.LocalPlayer
-	local AC_LIMITS = ctx.AC_LIMITS
 	local S = ctx.S
-	local isAliveEpoch = ctx.isAliveEpoch
-	local regConn = ctx.regConn
-	local regTask = ctx.regTask
-	local Guards = scene.Guards
 	local Movement = scene.Movement
 	local GameAdapter = ctx.GameAdapter
-	local ParryEngine = ctx.ParryEngine
 	local getModelPos = scene.getModelPos
 	local findStoryPersonModel = scene.findStoryPersonModel
 	local StoryHelper = scene.StoryHelper
@@ -25,13 +18,6 @@ return function(ctx)
 	local activeTrailNodes = scene.activeTrailNodes
 	local resolveQuestTargets = scene.resolveQuestTargets
 
-	-- ========================================================================
-	-- 4B. WORLD / SHOPKEEPER / BROKER / STORY CATALOG & SPEED-CAPPED MOVEMENT
-	-- Verified PlaceVersion 1295/1297 Limits:
-	--   Fly <= 95 studs/s, Tween <= 92 studs/s (Nue Fast ceiling = 96.2 studs/s)
-	--   Walk Boost <= 65 studs/s (Controller overwrites WalkSpeed on PreRender)
-	--   Zero BodyMovers inserted (FloatFree.luau safe), Velocity.Y >= 0 (FallDamage.luau safe)
-	-- ========================================================================
 	local KAISEN_GRADES = { "Grade 4", "Grade 3", "Grade 2", "Semi-Grade 1", "Grade 1", "Special Grade" }
 
 	local function formatShortGrade(g)
@@ -45,6 +31,11 @@ return function(ctx)
 		local num = g:match("(%d)")
 		if num then return "G" .. num end
 		return g:upper()
+	end
+
+	local function placeAt(id)
+		local at = (Places.get(id) :: any).fallback
+		return Vector3.new(at.X, at.Y, at.Z)
 	end
 
 	local function followWorkspacePath(pathList)
@@ -158,7 +149,7 @@ return function(ctx)
 		end
 		do
 			local odaPos = followWorkspacePath({ "Map", "Setup", "CarPark", "Crowd", "Oda", "Head" })
-				or Vector3.new(786.8, 3.8, 1174.7)
+				or placeAt("fight-club")
 			addPoint(3, "[Fight Club] Oda", "Oda", "Fight Club Broker", odaPos, nil, true)
 		end
 
@@ -175,10 +166,10 @@ return function(ctx)
 		end
 		do
 			local tPos = followWorkspacePath({ "Map", "Setup", "Tailor", "Markers", "EntranceSouth" })
-				or Vector3.new(242.9, 0.25, 1204.7)
+				or placeAt("tailor-kagenuma")
 			addPoint(4, "[Tailor] Tsumugi (Main)", "Tsumugi", "Tailor Shop", tPos, nil, true)
-			addPoint(4, "[Bathhouse] Kagenuma", "Bathhouse (Kagenuma)", "Rest & Heal Bones", Vector3.new(84.2, 0.8, 798.4), nil, true)
-			addPoint(4, "[Bathhouse] Shimonuma", "Bathhouse (Shimonuma)", "Rest & Heal Bones", Vector3.new(796, 23.6, -1663.8), nil, true)
+			addPoint(4, "[Bathhouse] Kagenuma", "Bathhouse (Kagenuma)", "Rest & Heal Bones", placeAt("bathhouse-kagenuma"), nil, true)
+			addPoint(4, "[Bathhouse] Shimonuma", "Bathhouse (Shimonuma)", "Rest & Heal Bones", placeAt("bathhouse-shimonuma"), nil, true)
 		end
 
 		-- 4. Food Shops (Live FoodShop_Keeper + ReplicatedStorage.FoodShopPins)
@@ -331,191 +322,9 @@ return function(ctx)
 		return names
 	end
 
-	-- Noclip & WallSweep state management (restores 100% cleanly on toggle-off / respawn / unload)
-	local savedCanCollide = setmetatable({}, { __mode = "k" })
-	local cachedChar = nil
-	local cachedCharParts = {}
-	local cachedCharConns = {}
-	local noclipActiveNow = false
-	local wallSweepOverridden = false
-	local wallSweepOrigOn = true
-	local softLandUntil = 0
-	local tweenState = nil -- { targetEntry, shortLabel }
-
-	local function bindCachedCharParts(ch)
-		if cachedChar == ch then return end
-		for _, c in ipairs(cachedCharConns) do pcall(function() c:Disconnect() end) end
-		table.clear(cachedCharConns)
-		table.clear(cachedCharParts)
-		cachedChar = ch
-		if not ch then return end
-		for _, d in ipairs(ch:GetDescendants()) do
-			if d:IsA("BasePart") then
-				cachedCharParts[#cachedCharParts + 1] = d
-			end
-		end
-		local cAdd = regConn(ch.DescendantAdded:Connect(function(d)
-			if cachedChar == ch and d:IsA("BasePart") then
-				cachedCharParts[#cachedCharParts + 1] = d
-			end
-		end))
-		local cRem = regConn(ch.DescendantRemoving:Connect(function(d)
-			if cachedChar == ch and d:IsA("BasePart") then
-				local idx = table.find(cachedCharParts, d)
-				if idx then table.remove(cachedCharParts, idx) end
-				savedCanCollide[d] = nil
-			end
-		end))
-		cachedCharConns[1] = cAdd
-		cachedCharConns[2] = cRem
-	end
-
-	local function restoreCharacterCollision()
-		for part, orig in pairs(savedCanCollide) do
-			if typeof(part) == "Instance" and part.Parent then
-				pcall(function() part.CanCollide = orig end)
-			end
-		end
-		table.clear(savedCanCollide)
-		if wallSweepOverridden and scene.WallSweepMod and type(scene.WallSweepMod.K) == "table" then
-			scene.WallSweepMod.K.On = wallSweepOrigOn
-			wallSweepOverridden = false
-		end
-		noclipActiveNow = false
-	end
-
-	-- Safely lifts character back above terrain/floor after dismounting "Stay Below"
-	function Movement.snapAboveFloor(ch, hrp, liftStuds)
-		if not ch or not hrp then return end
-		local rp = RaycastParams.new()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
-		rp.FilterDescendantsInstances = { ch }
-		rp.RespectCanCollide = true
-		local cur = hrp.Position
-		local lift = math.max(tonumber(liftStuds) or 10, 8)
-		local probeTop = cur + Vector3.new(0, lift + 4, 0)
-		local res = Workspace:Raycast(probeTop, Vector3.new(0, -(lift + 10), 0), rp)
-		-- Only snap upward when a solid floor/ceiling is actually above/around the player; never float upward in open air
-		if res and (res.Position.Y + 3.4) > cur.Y then
-			hrp.CFrame = CFrame.new(cur.X, res.Position.Y + 3.4, cur.Z) * (hrp.CFrame - hrp.CFrame.Position)
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-		end
-		softLandUntil = math.max(softLandUntil, os.clock() + 0.65)
-	end
-
-	function Movement.stopTween(reason)
-		local wasActive = Movement.tweenActive
-		Movement.tweenActive = false
-		tweenState = nil
-		Movement.tweenStatus = tostring(reason or "Idle")
-		softLandUntil = math.max(softLandUntil, os.clock() + 0.45)
-		if not S.move.noclipEnabled then
-			restoreCharacterCollision()
-		end
-		if wasActive and reason and reason:find("Arrived", 1, true) then
-			ctx.notify("Arrived", reason, 3)
-		end
-	end
-
-	function Movement.startTween(targetKey)
-		if ctx.StaffPaused then
-			ctx.notify("Mod Protection", "Fast travel is paused while a moderator is in server.", 3.5)
-			return false
-		end
-		local myChar, myHrp = GameAdapter.getLocalCharacter()
-		if not myChar or not myHrp then
-			ctx.notify("Cannot Travel", "Spawn your character before starting fast travel.", 3)
-			return false
-		end
-
-		if not next(Movement.destinationMap) then
-			Movement.refreshDestinations()
-		end
-		local key = tostring(targetKey or S.move.tweenTarget or "[Quest] Current Objective")
-		local entry = Movement.destinationMap[key]
-		if not entry then
-			Movement.refreshDestinations()
-			entry = Movement.destinationMap[key]
-		end
-		if not entry then
-			ctx.notify("Destination Not Found", "Click Refresh Destinations and pick a valid target.", 3)
-			return false
-		end
-
-		local destPos = (type(entry.liveFn) == "function" and entry.liveFn()) or entry.pos
-		if typeof(destPos) ~= "Vector3" then
-			ctx.notify("No Target Position", (key == "[Quest] Current Objective")
-				and "No active quest pin found right now."
-				or "Target NPC is currently unloaded or unavailable.", 3.5)
-			return false
-		end
-
-		-- SafeZoneBarrier.luau guard: prevent slamming into a SafeZone while InCombat
-		if isLocalInCombat(myChar) and GameAdapter.SafeZone and type(GameAdapter.SafeZone.At) == "function" then
-			local okSz, inSz = pcall(GameAdapter.SafeZone.At, destPos)
-			if okSz and inSz == true then
-				Movement.tweenStatus = "Blocked: Safe Zone while In Combat"
-				ctx.notify("Safe Zone Blocked", "Leave combat first before entering safe zones.", 4)
-				return false
-			end
-		end
-
-		tweenState = {
-			entry = entry,
-			short = tostring(entry.short or key),
-		}
-		Movement.tweenLabel = key
-		Movement.tweenActive = true
-		local d = math.floor((destPos - myHrp.Position).Magnitude + 0.5)
-		Movement.tweenStatus = ("Moving to %s (%dm)"):format(tweenState.short, d)
-		return true
-	end
-
-	Movement.startTravel         = Movement.startTween
-	Movement.stopTravel          = Movement.stopTween
-	Movement.isTraveling         = function() return Movement.tweenActive == true end
-	Movement.getTravelStatus     = function() return Movement.tweenStatus or "Idle" end
-	Movement.getTravelSpeedLimit = function() return AC_LIMITS.movement.safeTweenMaxSpeed end
-	Movement.getTravelSpeed      = function() return S.move.tweenSpeed end
-	Movement.setTravelSpeed      = function(v) S.move.tweenSpeed = v end
-	Movement.getTravelTarget     = function() return S.move.tweenTarget end
-	Movement.setTravelTarget     = function(v) S.move.tweenTarget = v end
-
-	local function isBlueFloatWindow(ch)
-		local blueAt = ch and ch:GetAttribute("BlueLetAt")
-		if type(blueAt) == "number" then
-			local okT, srvNow = pcall(Workspace.GetServerTimeNow, Workspace)
-			if okT and (srvNow - blueAt) >= -1 and (srvNow - blueAt) <= 15 then
-				return true
-			end
-		end
-		return false
-	end
-
 	Movement.isLocalInCombat = isLocalInCombat
-	Movement.isBlueFloatWindow = isBlueFloatWindow
 	Movement.getModelPos = getModelPos
 	Movement.findStoryPersonModel = findStoryPersonModel
-
-	function Movement.armSoftLanding(durationSec)
-		softLandUntil = math.max(softLandUntil, os.clock() + (tonumber(durationSec) or 0.45))
-	end
-
-	function Movement.setFarmDriving(active)
-		if Movement.farmDriving == (active == true) then return end
-		Movement.farmDriving = (active == true)
-		if not Movement.farmDriving then
-			softLandUntil = math.max(softLandUntil, os.clock() + 0.45)
-			if not S.move.noclipEnabled and not Movement.tweenActive and not Movement.permaEvading then
-				restoreCharacterCollision()
-			end
-		end
-	end
-
-	function Movement.isManualOverrideActive()
-		return (S.move.flyEnabled == true) or (Movement.tweenActive == true) or (Movement.permaEvading == true)
-	end
 
 	function Movement.resolvePrimaryQuestPin(myPos, mode, onlyQuest)
 		resolveQuestTargets(myPos or Vector3.zero, mode, onlyQuest)
@@ -527,123 +336,6 @@ return function(ctx)
 	Movement.resolveStoryRegionPos = StoryHelper.regionAnchor
 	Movement.getDecodedQuestBook   = getDecodedQuestBook
 
-	-- Teleport travel: jump once, then hold still until the ground has streamed in under us
-	local teleport = { pin = nil, from = nil, startedAt = 0, checkUntil = 0, refused = 0, blockedUntil = 0 }
-	Movement.teleport = teleport
-	local teleportRay = RaycastParams.new()
-	teleportRay.FilterType = Enum.RaycastFilterType.Exclude
-
-	function Movement.tryTeleport(ch, hrp, goalPos, walkOnly)
-		if teleport.pin then return true end
-		local limits = AC_LIMITS.movement
-		local now = os.clock()
-		if walkOnly or S.move.travelMode ~= "Teleport" or now < teleport.blockedUntil
-			or (now - teleport.startedAt) < limits.teleportGapSec
-			or (goalPos - hrp.Position).Magnitude < limits.teleportMinDist
-			or goalPos.Y < AC_LIMITS.automation.voidFloorY
-			or LocalPlayer:GetAttribute("InRaid") ~= nil
-		then
-			return false
-		end
-		if isLocalInCombat(ch) and GameAdapter.SafeZone and type(GameAdapter.SafeZone.At) == "function" then
-			local okSz, inSz = pcall(GameAdapter.SafeZone.At, goalPos)
-			if okSz and inSz == true then return false end
-		end
-		teleport.from = hrp.Position
-		teleport.pin = goalPos
-		teleport.startedAt = now
-		regTask(task.spawn(function()
-			pcall(LocalPlayer.RequestStreamAroundAsync, LocalPlayer, goalPos, 3)
-		end))
-		hrp.CFrame = hrp.CFrame.Rotation + goalPos
-		return true
-	end
-
-	-- Returns true while the jump still owns the character
-	local function stepTeleportPin(ch, hrp, now)
-		local limits = AC_LIMITS.movement
-		if teleport.pin then
-			local held = now - teleport.startedAt
-			teleportRay.FilterDescendantsInstances = { ch }
-			local grounded = Workspace:Raycast(teleport.pin + Vector3.new(0, 3, 0), Vector3.new(0, -150, 0), teleportRay) ~= nil
-			if held >= limits.teleportPinMaxSec or (held >= limits.teleportPinMinSec and grounded) then
-				teleport.landed = teleport.pin
-				teleport.pin = nil
-				teleport.checkUntil = now + 1.5
-			else
-				hrp.CFrame = hrp.CFrame.Rotation + teleport.pin
-			end
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			softLandUntil = math.max(softLandUntil, now + 0.65)
-			return true
-		end
-		if teleport.checkUntil > 0 then
-			-- Back where we jumped from means the server refused it
-			if (hrp.Position - teleport.from).Magnitude < 20 and (hrp.Position - teleport.landed).Magnitude > 25 then
-				teleport.checkUntil = 0
-				teleport.refused = teleport.refused + 1
-				if teleport.refused >= 2 then
-					teleport.refused = 0
-					teleport.blockedUntil = now + limits.teleportRetrySec
-					ctx.notify("Teleport Refused", "The server sent us back twice. Flying for a minute.", 4)
-				end
-			elseif now >= teleport.checkUntil then
-				teleport.checkUntil = 0
-				teleport.refused = 0
-			end
-		end
-		return false
-	end
-
-	-- Shared speed-clamped, void-floor-guarded CFrame stepper for Fast Travel & Auto Farm
-	-- walkOnly keeps the trip on foot speed, for leading an ally who has to follow
-	function Movement.stepTowardPoint(ch, hrp, goalPos, reqSpeed, dt, liftClearance, lookTarget, walkOnly)
-		lookTarget = ParryEngine.getFacePoint() or lookTarget
-		if not ch or not hrp or typeof(goalPos) ~= "Vector3" then return false, 999 end
-		if isBlueFloatWindow(ch) or ch:GetAttribute("HeldAt") ~= nil then return false, 999 end
-		if Movement.tryTeleport(ch, hrp, goalPos, walkOnly) then
-			return false, (goalPos - hrp.Position).Magnitude
-		end
-		local voidFloor = (AC_LIMITS.automation and AC_LIMITS.automation.voidFloorY) or -180
-		local safeGoal = Vector3.new(goalPos.X, math.max(goalPos.Y, voidFloor), goalPos.Z)
-
-		local speed = math.clamp(tonumber(reqSpeed) or 74, 25, AC_LIMITS.movement.safeTweenMaxSpeed)
-		local stepDt = math.clamp(tonumber(dt) or 0.016, 0.001, 0.05)
-		local curPos = hrp.Position
-		local flatVec = Vector3.new(safeGoal.X - curPos.X, 0, safeGoal.Z - curPos.Z)
-		local flatDist = flatVec.Magnitude
-		local totalDist = (safeGoal - curPos).Magnitude
-
-		local lift = tonumber(liftClearance) or 0
-		local waypoint = safeGoal
-		if lift > 0 and flatDist > 28 then
-			local cruiseY = math.max(curPos.Y, safeGoal.Y + lift)
-			if curPos.Y < safeGoal.Y + (lift - 4) then
-				waypoint = Vector3.new(curPos.X, safeGoal.Y + lift, curPos.Z) + (flatVec.Unit * math.min(flatDist, 10))
-			else
-				waypoint = Vector3.new(safeGoal.X, cruiseY, safeGoal.Z)
-			end
-		end
-
-		local toWay = waypoint - curPos
-		local maxStep = speed * stepDt
-		local nextPos = (toWay.Magnitude <= maxStep) and waypoint or (curPos + toWay.Unit * maxStep)
-		if typeof(lookTarget) == "Vector3" and (lookTarget - nextPos).Magnitude > 0.25 then
-			hrp.CFrame = CFrame.lookAt(nextPos, lookTarget)
-		else
-			local lookFlat = (flatDist > 0.5) and flatVec.Unit or Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
-			if lookFlat.Magnitude > 0.01 then
-				hrp.CFrame = CFrame.lookAt(nextPos, nextPos + lookFlat.Unit)
-			else
-				hrp.CFrame = hrp.CFrame.Rotation + nextPos
-			end
-		end
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		softLandUntil = math.max(softLandUntil, os.clock() + 0.45)
-		return (totalDist <= 3.4), totalDist
-	end
 
 	-- Global Boss Spawn & Reward Timer Resolver (BossTimers.luau without 150-stud line-of-sight hide)
 	local cachedBossList = {}
@@ -775,287 +467,6 @@ return function(ctx)
 		return cachedBossList
 	end
 
-	-- PreSimulation: enforce Noclip CanCollide=false before physics step & prevent downward velocity fall-arming
-	regConn(RunService.PreSimulation:Connect(function()
-		if not isAliveEpoch() then return end
-		local wantNoclip = (not ctx.StaffPaused)
-			and (S.move.noclipEnabled or Movement.tweenActive or Movement.farmDriving or Movement.permaEvading or teleport.pin ~= nil)
-		local ch, hrp = GameAdapter.getLocalCharacter()
-
-		if wantNoclip and ch then
-			noclipActiveNow = true
-			if not wallSweepOverridden and scene.WallSweepMod and type(scene.WallSweepMod.K) == "table" then
-				wallSweepOrigOn = (scene.WallSweepMod.K.On ~= false)
-				scene.WallSweepMod.K.On = false
-				wallSweepOverridden = true
-			end
-			bindCachedCharParts(ch)
-			for i = 1, #cachedCharParts do
-				local part = cachedCharParts[i]
-				if part and part.Parent then
-					if savedCanCollide[part] == nil then
-						savedCanCollide[part] = part.CanCollide
-					end
-					if part.CanCollide then
-						part.CanCollide = false
-					end
-				end
-			end
-		elseif noclipActiveNow or wallSweepOverridden then
-			restoreCharacterCollision()
-		end
-
-		local now = os.clock()
-		local activeAirControl = (not ctx.StaffPaused)
-			and (S.move.flyEnabled or Movement.tweenActive or Movement.farmDriving or Movement.permaEvading or now < softLandUntil)
-		if activeAirControl and ch and hrp and ch:GetAttribute("HeldAt") == nil and not isBlueFloatWindow(ch) then
-			if S.move.flyEnabled or Movement.tweenActive or Movement.farmDriving or Movement.permaEvading then
-				hrp.AssemblyLinearVelocity = Vector3.zero
-				hrp.AssemblyAngularVelocity = Vector3.zero
-			elseif hrp.AssemblyLinearVelocity.Y < -18 then
-				-- Soft-landing cushion so FallDamage.luau (Y < -40) never triggers after dismount
-				local v = hrp.AssemblyLinearVelocity
-				hrp.AssemblyLinearVelocity = Vector3.new(v.X * 0.5, -12, v.Z * 0.5)
-			end
-		end
-	end))
-
-	-- Heartbeat: Speed-capped Fly (<= 95), World/NPC Tween (<= 92), and Controller-safe Speed Boost (<= 65)
-	regConn(RunService.Heartbeat:Connect(function(dt)
-		if not isAliveEpoch() then return end
-		if ctx.StaffPaused then
-			if Movement.tweenActive then
-				Movement.stopTween("Paused (Staff)")
-			end
-			return
-		end
-
-		local ch, hrp, hum = GameAdapter.getLocalCharacter()
-		if not ch or not hrp or not hum then
-			teleport.pin = nil
-			teleport.checkUntil = 0
-			if Movement.tweenActive then
-				Movement.stopTween("Stopped (Respawning)")
-			end
-			return
-		end
-		if ch:GetAttribute("HeldAt") ~= nil or ch:GetAttribute("Died") or LocalPlayer:GetAttribute("InCutscene") == true then
-			teleport.pin = nil
-			return
-		end
-
-		local now = os.clock()
-		if stepTeleportPin(ch, hrp, now) then return end
-		local stepDt = math.clamp(dt, 0.001, 0.05)
-		local limits = AC_LIMITS.movement
-
-		-- 0. Perma-Death Slot Protection (Lives.luau + anti-combat-log Sky Evade -> safe Server Hop; OFF by default & skipped on Infinite slots / Raids)
-		local lifeMode = tostring(LocalPlayer:GetAttribute("LifeMode") or ""):lower()
-		if S.guard.permaProtect and lifeMode ~= "infinite" and ctx.PlaceRole == "gameplay" and not Guards.hopping then
-			local hpRatio = hum.Health / math.max(hum.MaxHealth, 1)
-			local isDownedRisk = (ch:GetAttribute("Limp") == true and hpRatio <= 0.30) or (hpRatio > 0 and hpRatio <= 0.16)
-			local inCombatNow = isLocalInCombat(ch)
-
-			if Movement.permaEvading then
-				if hpRatio >= 0.62 and not isDownedRisk then
-					Movement.permaEvading = false
-					softLandUntil = now + 0.5
-				elseif not inCombatNow then
-					Movement.permaEvading = false
-					ctx.logEvent("Slot protected", "Combat cleared during evade, switching server.")
-					ctx.notify("Slot Protected", "Out of combat, switching server.", 5)
-					Guards.serverHop()
-					return
-				else
-					-- Hold safely above danger while keeping velocity 0 so nobody can Grip/Execute us
-					local capSkyY = math.max(360, hrp.Position.Y + 60)
-					local safeSkyPos = Vector3.new(hrp.Position.X, math.min(math.max(hrp.Position.Y, 40) + math.min(78 * stepDt, 3.5), capSkyY), hrp.Position.Z)
-					hrp.CFrame = hrp.CFrame.Rotation + safeSkyPos
-					hrp.AssemblyLinearVelocity = Vector3.zero
-					hrp.AssemblyAngularVelocity = Vector3.zero
-					softLandUntil = now + 0.5
-					return
-				end
-			elseif isDownedRisk and (LocalPlayer:GetAttribute("InRaid") == nil or LocalPlayer:GetAttribute("InRaid") == false) then
-				-- Confirm an active threat exists within 65 studs before triggering emergency escape
-				local nearThreat = inCombatNow
-				if not nearThreat then
-					local world = Workspace:FindFirstChild("World")
-					local ents = world and world:FindFirstChild("Entities")
-					for _, m in ipairs(ents and ents:GetChildren() or {}) do
-						if m ~= ch and m:IsA("Model") then
-							local r = GameAdapter.getModelRoot(m)
-							if r and (r.Position - hrp.Position).Magnitude <= 65 then
-								nearThreat = true
-								break
-							end
-						end
-					end
-				end
-				if nearThreat then
-					if Movement.tweenActive then Movement.stopTween("Emergency Slot Save") end
-					if not inCombatNow then
-						ctx.logEvent("Slot protected", ("Critical HP (%d%%), switching server."):format(math.floor(hpRatio * 100)))
-						ctx.notify("Slot Protected", "Critical HP, switching server.", 5)
-						Guards.serverHop()
-						return
-					else
-						Movement.permaEvading = true
-						ctx.notify("Slot Protection", "Critical HP in combat, evading upward.", 5)
-						return
-					end
-				end
-			end
-		elseif Movement.permaEvading then
-			Movement.permaEvading = false
-		end
-
-		-- 1. World & NPC Speed-Capped Tween (<= 92 studs/s, Nue sustained flight envelope)
-		if Movement.tweenActive and tweenState then
-			if isBlueFloatWindow(ch) then return end
-			local entry = tweenState.entry
-			local destPos = (entry and type(entry.liveFn) == "function" and entry.liveFn()) or (entry and entry.pos)
-			if typeof(destPos) ~= "Vector3" then
-				Movement.stopTween("Target despawned")
-				return
-			end
-			if isLocalInCombat(ch) and GameAdapter.SafeZone and type(GameAdapter.SafeZone.At) == "function" then
-				local okSz, inSz = pcall(GameAdapter.SafeZone.At, destPos)
-				if okSz and inSz == true then
-					Movement.stopTween("Blocked: Safe Zone in Combat")
-					ctx.notify("Safe Zone Blocked", "Entered combat, stopped before safe zone.", 3.5)
-					return
-				end
-			end
-
-			local speed = math.clamp(tonumber(S.move.tweenSpeed) or 74, 30, limits.safeTweenMaxSpeed)
-			local goalPos = destPos + Vector3.new(0, 3.0, 0)
-			local curPos = hrp.Position
-			local flatVec = Vector3.new(goalPos.X - curPos.X, 0, goalPos.Z - curPos.Z)
-			local flatDist = flatVec.Magnitude
-			local totalDist = (goalPos - curPos).Magnitude
-			if Movement.tryTeleport(ch, hrp, goalPos) then return end
-
-			if totalDist <= 3.2 then
-				hrp.CFrame = hrp.CFrame.Rotation + goalPos
-				hrp.AssemblyLinearVelocity = Vector3.zero
-				hrp.AssemblyAngularVelocity = Vector3.zero
-				Movement.stopTween("Arrived at " .. tweenState.short)
-				return
-			end
-
-			-- Elevated cruise arc (+24 studs clearance) over obstacles when > 28 studs away
-			local waypoint = goalPos
-			if flatDist > 28 then
-				local cruiseY = math.max(curPos.Y, goalPos.Y + 24)
-				if curPos.Y < goalPos.Y + 20 then
-					waypoint = Vector3.new(curPos.X, goalPos.Y + 24, curPos.Z) + (flatVec.Unit * math.min(flatDist, 10))
-				else
-					waypoint = Vector3.new(goalPos.X, cruiseY, goalPos.Z)
-				end
-			end
-
-			local toWay = waypoint - curPos
-			local maxStep = speed * stepDt
-			local nextPos = (toWay.Magnitude <= maxStep) and waypoint or (curPos + toWay.Unit * maxStep)
-			local lookFlat = (flatDist > 0.5) and flatVec.Unit or hrp.CFrame.LookVector
-			lookFlat = Vector3.new(lookFlat.X, 0, lookFlat.Z)
-			if lookFlat.Magnitude > 0.01 then
-				hrp.CFrame = CFrame.lookAt(nextPos, nextPos + lookFlat.Unit)
-			else
-				hrp.CFrame = hrp.CFrame.Rotation + nextPos
-			end
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			softLandUntil = now + 0.45
-
-			local eta = totalDist / math.max(speed, 1)
-			Movement.tweenStatus = ("Moving to %s (%dm · %.1fs)"):format(
-				tweenState.short, math.floor(totalDist + 0.5), eta
-			)
-			return
-		end
-
-		-- 2. Zero-BodyMover Camera-Guided Fly (<= 95 studs/s, Nue Fast flight ceiling 96.2)
-		if S.move.flyEnabled then
-			if isBlueFloatWindow(ch) then return end
-			local cam = Workspace.CurrentCamera
-			if not cam then return end
-
-			local fwd, right, up = 0, 0, 0
-			local typing = (UserInputService:GetFocusedTextBox() ~= nil) or GameAdapter.isMenuBlocked()
-			if not typing then
-				if UserInputService:IsKeyDown(Enum.KeyCode.W) then fwd = fwd + 1 end
-				if UserInputService:IsKeyDown(Enum.KeyCode.S) then fwd = fwd - 1 end
-				if UserInputService:IsKeyDown(Enum.KeyCode.D) then right = right + 1 end
-				if UserInputService:IsKeyDown(Enum.KeyCode.A) then right = right - 1 end
-				if UserInputService:IsKeyDown(Enum.KeyCode.Space) then up = up + 1 end
-				if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) then
-					up = up - 1
-				end
-			end
-
-			local camCF = cam.CFrame
-			local moveVec = (camCF.LookVector * fwd) + (camCF.RightVector * right) + Vector3.new(0, up, 0)
-			if moveVec.Magnitude < 0.05 and not typing and hum.MoveDirection.Magnitude > 0.05 then
-				-- Mobile / gamepad thumbstick fallback
-				moveVec = hum.MoveDirection + Vector3.new(0, camCF.LookVector.Y * hum.MoveDirection.Magnitude, 0)
-			end
-
-			local flySpeed = math.clamp(tonumber(S.move.flySpeed) or 72, 20, limits.safeFlyMaxSpeed)
-			local curPos = hrp.Position
-			local nextPos = curPos
-			if moveVec.Magnitude > 0.05 then
-				nextPos = curPos + (moveVec.Unit * (flySpeed * stepDt))
-				if not S.move.noclipEnabled and scene.WallSweepMod and type(scene.WallSweepMod.Clear) == "function" then
-					local okCl, cleared = pcall(scene.WallSweepMod.Clear, ch, hrp, curPos, nextPos)
-					if okCl and typeof(cleared) == "Vector3" then
-						nextPos = cleared
-					end
-				end
-			end
-
-			local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
-			if flatLook.Magnitude > 0.01 then
-				hrp.CFrame = CFrame.lookAt(nextPos, nextPos + flatLook.Unit)
-			else
-				hrp.CFrame = hrp.CFrame.Rotation + nextPos
-			end
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			softLandUntil = now + 0.45
-			return
-		end
-
-		-- 3. Controller-Safe Ground Speed Boost (<= 65 studs/s; Controller resets WalkSpeed on PreRender)
-		if S.move.speedEnabled and hum.MoveDirection.Magnitude > 0.05 then
-			if not GameAdapter.isMenuBlocked()
-				and not GameAdapter.ourBlockHeld
-				and ch:GetAttribute("Limp") ~= true
-				and ch:GetAttribute("Kneeling") ~= true
-			then
-				local wantSpeed = math.clamp(tonumber(S.move.walkSpeed) or 42, 20, limits.safeWalkBoostMax)
-				local curWalk = math.max(tonumber(hum.WalkSpeed) or 16, 0)
-				local extra = wantSpeed - curWalk
-				if extra > 0.5 then
-					local flatDir = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
-					if flatDir.Magnitude > 0.05 then
-						local curPos = hrp.Position
-						local nextPos = curPos + (flatDir.Unit * (extra * stepDt))
-						if not S.move.noclipEnabled and scene.WallSweepMod and type(scene.WallSweepMod.Clear) == "function" then
-							local okCl, cleared = pcall(scene.WallSweepMod.Clear, ch, hrp, curPos, nextPos)
-							if okCl and typeof(cleared) == "Vector3" then
-								nextPos = cleared
-							end
-						end
-						hrp.CFrame = hrp.CFrame.Rotation + nextPos
-					end
-				end
-			end
-		end
-	end))
-
 	scene.KAISEN_GRADES = KAISEN_GRADES
 	scene.formatShortGrade = formatShortGrade
-	scene.restoreCharacterCollision = restoreCharacterCollision
 end
