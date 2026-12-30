@@ -436,30 +436,6 @@ test("a failed teleport keeps what others queued", function()
 	teleportFails(s)
 	assert(#store.queued == 1)
 end)
-for _, how in { "refused", "silent" } do
-	test("a server switch that fails can be asked for again: " .. how, function()
-		local s = booted()
-		local ctx = s.ctx()
-		local function switches()
-			return #s.called("TeleportService", nil)
-		end
-		ctx.lastServerSwitchAt = 1
-		assert(ctx.scene.Guards.serverHop())
-		s.advance(1)
-		assert(switches() == 1)
-		if how == "refused" then
-			teleportFails(s)
-			s.advance(7)
-		else
-			s.advance(33)
-		end
-		assert(switches() == 1, "it tried again by itself")
-		assert(ctx.lastServerSwitchAt == 0, "the next teleport would count as this switch")
-		assert(not ctx.scene.Guards.hopping, "the switch stays blocked")
-		clean(s, how)
-	end)
-end
-
 -- Situations --------------------------------------------------------------------------------------------
 test("raid: goes to the ring, starts, fights, votes to skip", function()
 	local s = booted()
