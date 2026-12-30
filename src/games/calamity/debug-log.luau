@@ -2,6 +2,7 @@
 -- and does: ctx.debugPage.infos (row id to text) and ctx.debugPage.actions (button id to function).
 local Ladder = require("../../core/ladder")
 local LogReport = require("../../core/log-report")
+local watch = require("./debug-watch")
 
 local LIVE_LINES = 20
 local LIVE_WIDTH = 110 -- bytes per line in the menu; the file has the whole line
@@ -48,11 +49,12 @@ return function(ctx)
 		end)
 	end
 
-	local last = nil
+	local last, doing = nil, "nothing"
 	ctx.status:onChange(function(raw)
 		local text = raw.state
 		if raw.headline then text = text .. ": " .. raw.headline end
 		if raw.why and raw.why ~= "" then text = text .. " (" .. raw.why .. ")" end
+		doing = text
 		local same = text:gsub("%d+", "#") -- a countdown is not a change
 		if same ~= last then
 			last = same
@@ -60,6 +62,7 @@ return function(ctx)
 		end
 	end)
 
+	watch(ctx, function() return doing end)
 	ctx.scheduler:add({ name = "debug log", rate = 1, run = function() hub.saveLog() end })
 	ctx.regCleanup(function()
 		recorder:log("info", "script", "kyubi closed")
