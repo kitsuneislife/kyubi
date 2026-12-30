@@ -113,7 +113,10 @@ return function(ctx)
 	function Raid.stepStart(now)
 		if request and not request.started and now - request.at >= START_AFTER then
 			request.started = true
-			if not Raid.id() then send("Start") end
+			if not Raid.id() then
+				farm.lastRaidStartAt = os.clock() -- the teleport that follows is ours (lifecycle)
+				send("Start")
+			end
 		end
 	end
 

@@ -107,6 +107,13 @@ return function(ctx)
 		}
 	end
 
+	-- For the parts of the farm that only ask if we have a job or a ride
+	function farm.isInActiveMission()
+		local job = Mission.read(os.clock())
+		return job.inJob or job.travel ~= nil or job.complete
+	end
+	farm.getActivePickupCar = Mission.car
+
 	function Mission.carrying(character)
 		return character:GetAttribute("CarryBox") ~= nil or character:GetAttribute("MissionItem") ~= nil
 			or character:GetAttribute("Carrying") ~= nil

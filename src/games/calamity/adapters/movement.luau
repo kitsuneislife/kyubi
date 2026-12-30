@@ -26,7 +26,7 @@ return function(ctx)
 	local FARM = "Farm"
 	local TURN_SEC = 0.15 -- a turn on a trip takes about this long
 	local CEILING_FROM = 150 -- studs; longer legs always cruise high
-	local PATH = { AgentRadius = 2.5, AgentHeight = 5.0, AgentCanJump = true, WaypointSpacing = 10 } -- farm/missions.luau
+	local PATH = { AgentRadius = 2.5, AgentHeight = 5.0, AgentCanJump = true, WaypointSpacing = 10 } -- old missions.luau
 
 	local softLandUntil = 0
 	local function softLand(seconds)

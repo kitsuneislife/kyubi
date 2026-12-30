@@ -34,6 +34,11 @@ return function(ctx)
 		return promo
 	end
 
+	-- The route of the last record: "school" is the only value seen. Nil until something asked for the record.
+	function Promotion.route()
+		return promo and promo.Route or nil
+	end
+
 	-- Something changed on the server: look again now. The old record stays readable meanwhile.
 	function Promotion.refresh()
 		askedAt = -math.huge
