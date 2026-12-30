@@ -5,6 +5,7 @@ return function(ctx)
 	local RunService = game:GetService("RunService")
 	local Stats = game:GetService("Stats")
 	local ResumeRecord = require("./resume-record")
+	local Settings = require("./settings")
 	local warn = hub.warn
 	local ENV = ctx.ENV
 	local EPOCH = ctx.EPOCH
@@ -239,10 +240,13 @@ return function(ctx)
 				local record = nil
 				if state ~= Enum.TeleportState.Failed and isOwnTeleport() then
 					record = ResumeRecord.build(function(id)
+						if id == "FarmGoal" then return ctx.goals:running() end
+						if Settings.schema.byId[id] then return ctx.store:get(id) == true end
 						local toggle = ctx.Toggles[id]
 						return toggle ~= nil and toggle.Value == true
 					end, game.JobId, os.time())
 				end
+				ctx.store:flush() -- the next server reads the goal from it
 				if record then
 					writefile(RESUME_FILE, HttpService:JSONEncode(record))
 				elseif isfile(RESUME_FILE) then
@@ -263,12 +267,18 @@ return function(ctx)
 		if not ok then return end
 		local activities = ResumeRecord.accept(record, game.JobId, os.time())
 		if #activities == 0 then return end
+		-- The old switches only show the goal again: which one it is, the settings already say
 		ctx.Library:WithoutSaving(function()
 			for _, id in ipairs(activities) do
 				local toggle = ctx.Toggles[id]
-				if toggle then toggle:SetValue(true) end
+				if Settings.schema.byId[id] and id ~= "FarmGoal" then
+					ctx.store:set(id, true)
+				elseif toggle then
+					pcall(toggle.SetValue, toggle, true)
+				end
 			end
 		end)
+		if table.find(activities, "FarmGoal") then ctx.goals:start() end
 		ctx.notify("Kyubi", "Carrying on after the teleport.", 6)
 	end
 

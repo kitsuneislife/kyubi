@@ -45,7 +45,9 @@ test("the reroll farm carries on alone, without the reincarnate consent", functi
 end)
 
 test("same server, old or future records do nothing", function()
-	local record = Resume.build(on("FarmAutoRaid"), "a", 100)
+	local record = Resume.build(on("FarmGoal"), "a", 100)
+	eq(resumed(record, "b", 130), "FarmGoal")
+	record = Resume.build(on("FarmAutoRaid"), "a", 100)
 	eq(resumed(record, "a", 130), "")
 	eq(resumed(record, "b", 1000), "")
 	eq(resumed(record, "b", 50), "")

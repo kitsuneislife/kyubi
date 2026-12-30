@@ -233,6 +233,16 @@ test("a file that cannot be read, copied, or is newer is never overwritten", fun
 	end
 end)
 
+test("flush saves a waiting change at once, and only then", function()
+	local world = machine()
+	local store = world.open()
+	eq(store:flush(), true)
+	eq(world.writes, 0)
+	store:set("FarmDistance", 9)
+	eq(store:flush(), true)
+	eq(world.writes, 1)
+end)
+
 test("without file functions everything works except saving", function()
 	local store, report = machine().open(function(options)
 		options.files = nil

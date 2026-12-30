@@ -297,6 +297,8 @@ return function(ctx)
 			if not S.farm.rerollFarm then
 				if plan then
 					usePlan("none")
+					-- the plan's own choices end here, and the player's count again
+					ctx.settings.reapply({ "FarmRaidArena", "FarmBossTargets", "FarmAutoStats", "FarmAutoFood", "ParryEnabled" })
 					plan, ending = nil, false
 					Reroll.status = "Off"
 				end
@@ -338,9 +340,6 @@ return function(ctx)
 			usePlan(action)
 		end
 
-		ctx.spawnLoop("RerollFarm", function()
-			step()
-			task.wait(1)
-		end)
+		ctx.scheduler:add({ name = "RerollFarm", rate = 1, run = step })
 	end)() end
 end
