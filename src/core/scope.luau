@@ -57,7 +57,7 @@ function Scope._run(self: Scope, cleanup: Cleanup)
 	local ok, err = pcall(cleanup)
 	local onError = self._options.onError
 	if not ok and onError then
-		onError(self._name, err)
+		pcall(onError, self._name, err) -- a broken reporter must not stop the cleanup
 	end
 end
 

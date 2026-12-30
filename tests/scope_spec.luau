@@ -162,6 +162,23 @@ test("running again unloads the old copy first", function()
 	eq(registry.unload, nil)
 end)
 
+test("a failing onError does not stop the cleanup", function()
+	local log = {}
+	local scope = Scope.new("hub", {
+		onError = function()
+			error("no log any more")
+		end,
+	})
+	scope:add(function()
+		table.insert(log, "a")
+	end)
+	scope:add(function()
+		error("boom")
+	end)
+	scope:clean()
+	eq(log[1], "a")
+end)
+
 print(string.format("scope_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("scope_spec failed", 0)

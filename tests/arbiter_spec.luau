@@ -438,6 +438,33 @@ test("the wait starts when a lost resource was let go, also when nobody asked me
 	assert(arb:claim(farm))
 end)
 
+test("a failing onError does not keep the others from hearing onLost", function()
+	local arb = Arbiter.new({
+		clock = function()
+			return 100
+		end,
+		gate = function()
+			return true
+		end,
+		onError = function()
+			error("no log")
+		end,
+	})
+	local told = false
+	arb:claim(claim("A", Ladder.ACTIVITY, { "move" }, {
+		onLost = function()
+			error("boom")
+		end,
+	}))
+	arb:claim(claim("B", Ladder.ACTIVITY, { "face" }, {
+		onLost = function()
+			told = true
+		end,
+	}))
+	assert(arb:claim(claim("Fly", Ladder.MANUAL, { "move", "face" })))
+	eq(told, true)
+end)
+
 print(string.format("arbiter_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("arbiter_spec failed", 0)

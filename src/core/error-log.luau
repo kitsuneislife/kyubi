@@ -42,12 +42,13 @@ function ErrorLog.new(options: Options): ErrorLog
 	return setmetatable(data, ErrorLog)
 end
 
-function ErrorLog._count(self: ErrorLog, feature: string, message: string, now: number)
+-- Returns the entry when the message is new.
+function ErrorLog._count(self: ErrorLog, feature: string, message: string, now: number): Entry?
 	local known = self._byKey[keyOf(feature, message)]
 	if known then
 		known.count += 1
 		known.lastAt = now
-		return
+		return nil
 	end
 	if #self._entries >= MAX_ENTRIES then
 		local oldest = table.remove(self._entries, 1) :: Entry
@@ -56,9 +57,18 @@ function ErrorLog._count(self: ErrorLog, feature: string, message: string, now: 
 	local entry: Entry = { feature = feature, message = message, count = 1, firstAt = now, lastAt = now }
 	table.insert(self._entries, entry)
 	self._byKey[keyOf(feature, message)] = entry
-	local onNew = self._options.onNew
-	if onNew then
-		onNew(entry)
+	return entry
+end
+
+-- The callbacks reach the UI and the game, which may be gone. Their failure is only listed:
+-- calling them about it could fail for ever.
+function ErrorLog._call(self: ErrorLog, feature: string, callback: any, ...: any)
+	if not callback then
+		return
+	end
+	local ok, err = pcall(callback, ...)
+	if not ok then
+		self:_count(feature, "While handling an error: " .. tostring(err), self._options.clock())
 	end
 end
 
@@ -66,7 +76,7 @@ end
 function ErrorLog.report(self: ErrorLog, feature: string, err: any)
 	local now = self._options.clock()
 	local message = tostring(err)
-	self:_count(feature, message, now)
+	local new = self:_count(feature, message, now)
 
 	local recent: { number } = {}
 	for _, at in self._failures[feature] or {} do
@@ -76,12 +86,15 @@ function ErrorLog.report(self: ErrorLog, feature: string, err: any)
 	end
 	table.insert(recent, now)
 	self._failures[feature] = recent
-	if #recent >= STOP_FAILURES and not self._stopped[feature] then
+	local stops = #recent >= STOP_FAILURES and not self._stopped[feature]
+	if stops then
 		self._stopped[feature] = message
-		local onStop = self._options.onStop
-		if onStop then
-			onStop(feature, message)
-		end
+	end
+	if new then
+		self:_call(feature, self._options.onNew, new)
+	end
+	if stops then
+		self:_call(feature, self._options.onStop, feature, message)
 	end
 end
 

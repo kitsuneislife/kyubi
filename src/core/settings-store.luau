@@ -270,7 +270,7 @@ function SettingsStore._notify(self: Store, id: string)
 		local ok, err = pcall(listener, self:get(id), id)
 		local onError = self._options.onError
 		if not ok and onError then
-			onError(id, err)
+			pcall(onError, id, err) -- nor may a broken reporter
 		end
 	end
 end

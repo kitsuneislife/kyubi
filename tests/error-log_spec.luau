@@ -106,6 +106,33 @@ test("messages that always differ do not grow without limit", function()
 	eq(#world.new, 500)
 end)
 
+test("a callback that fails neither escapes nor hides the failure", function()
+	local now, stops = 100, 0
+	local log = ErrorLog.new({
+		clock = function()
+			return now
+		end,
+		onNew = function()
+			error("row is gone")
+		end,
+		onStop = function()
+			stops += 1
+			error("exit failed")
+		end,
+	})
+	for index = 1, 6 do
+		eq(log:run("Raid", error, "boom " .. index), false)
+	end
+	eq(stops, 1)
+	assert(log:stoppedText("Raid"))
+	local text = ""
+	for _, entry in log:entries() do
+		text ..= entry.message .. ";"
+	end
+	assert(string.find(text, "row is gone", 1, true), text)
+	assert(string.find(text, "exit failed", 1, true), text)
+end)
+
 print(string.format("error-log_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("error-log_spec failed", 0)

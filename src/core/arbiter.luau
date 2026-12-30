@@ -156,7 +156,7 @@ function Arbiter._notify(self: Arbiter, events: { Event })
 			end
 			local onError = self._options.onError
 			if not ok and onError then
-				onError(event.lease.owner, err)
+				pcall(onError, event.lease.owner, err) -- nor may a broken reporter
 			end
 		end
 	end

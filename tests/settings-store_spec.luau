@@ -379,6 +379,23 @@ test("numbers that follow each other are repaired on load and move together", fu
 	eq(table.concat(heard, ","), "30/50")
 end)
 
+test("a failing onError does not escape set", function()
+	local store = machine().open(function(options)
+		options.onError = function()
+			error("no log")
+		end
+	end)
+	local heard = 0
+	store:onChanged("FarmDistance", function()
+		error("broken row")
+	end)
+	store:onChanged("FarmDistance", function(value)
+		heard = value
+	end)
+	eq(store:set("FarmDistance", 9), 9)
+	eq(heard, 9)
+end)
+
 print(string.format("settings-store_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("settings-store_spec failed", 0)
