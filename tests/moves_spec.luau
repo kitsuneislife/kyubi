@@ -70,7 +70,6 @@ end)
 test("energy that can't be read never charges without the override", function()
 	local input = { now = 0, wantsEnergy = true, unpaid = true }
 	eq((Moves.shouldCharge(Profile.build({}), input, {})), false)
-	eq((Moves.shouldCharge(Profile.build({ energyNow = 1 }), input, {})), false, "missing maximum")
 	eq((Moves.shouldCharge(Profile.build({}, { energy = "yes" }), input, {})), false, "nothing to measure")
 end)
 
@@ -84,6 +83,27 @@ test("charging runs from 22% to 78%", function()
 	eq(on, true)
 	eq((charge(1, state, 77)), true)
 	eq((charge(2, state, 78)), false)
+end)
+
+test("without a known maximum it charges for an unpaid move until nothing comes", function()
+	local function charge(now, state, energyNow, unpaid)
+		return Moves.shouldCharge(Profile.build({ energyNow = energyNow }), { now = now, wantsEnergy = true, unpaid = unpaid }, state)
+	end
+	eq((charge(0, {}, 5, false)), false)
+	local on, _, state = charge(0, {}, 5, true)
+	eq(on, true)
+	eq((charge(3.6, state, 30, false)), true)
+	eq((charge(3.6, state, 6, false)), false)
+	eq((charge(7, state, 90, false)), false)
+end)
+
+test("ready moves of a kind", function()
+	local settings = { mode = "auto" }
+	local area = { name = "A", kind = "area", ready = true }
+	eq(Moves.hasReady({ moves = { area } } :: any, settings), true)
+	eq(Moves.hasReady({ moves = { area } } :: any, settings, "area"), true)
+	eq(Moves.hasReady({ moves = { area } } :: any, settings, "damage"), false)
+	eq(Moves.hasReady({ moves = { { name = "A", kind = "area", ready = false } } } :: any, settings), false)
 end)
 
 test("charging that gains nothing stops and rests", function()

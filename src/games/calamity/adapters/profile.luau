@@ -18,7 +18,8 @@ return function(ctx)
 	ctx.Character = Character
 
 	local cached, cachedAt = nil, 0
-	local highestEnergy = nil
+	-- Energy in this life: the most seen, the last seen, and whether it ever rose
+	local highestEnergy, lastEnergy, energyRose = nil, nil, false
 	local loggedStatuses = {}
 
 	-- The settings store is opened by the new UI; until then the old rows decide
@@ -120,13 +121,18 @@ return function(ctx)
 		local char = GameAdapter.getLocalCharacter()
 		if not char then return { alive = false } end
 		local energyNow = readNumber(char, "CursedEnergy")
-		if energyNow and energyNow > (highestEnergy or 0) then highestEnergy = energyNow end
+		if energyNow then
+			energyRose = energyRose or (lastEnergy ~= nil and energyNow > lastEnergy)
+			highestEnergy, lastEnergy = math.max(highestEnergy or 0, energyNow), energyNow
+		end
 		return {
 			alive = true,
 			energyAttr = LocalPlayer:GetAttribute("Energy"),
 			energyNow = energyNow,
-			-- No note confirms MaxCursedEnergy: without it, the most seen in this life
-			energyMax = readNumber(char, "MaxCursedEnergy") or highestEnergy,
+			-- No note confirms MaxCursedEnergy: without it, the most seen in this life, which is only a
+			-- maximum once the energy has risen to it and gone down again
+			energyMax = readNumber(char, "MaxCursedEnergy")
+				or (energyRose and energyNow and energyNow < highestEnergy and highestEnergy or nil),
 			reservesCap = tonumber(LocalPlayer:GetAttribute("ReservesCap")),
 			defenseCap = tonumber(LocalPlayer:GetAttribute("DefenseCap")),
 			technique = LocalPlayer:GetAttribute("Technique"),
@@ -181,7 +187,7 @@ return function(ctx)
 
 	-- A new life starts with nothing learned
 	ctx.regConn(LocalPlayer.CharacterAdded:Connect(function()
-		cached, highestEnergy = nil, nil
+		cached, highestEnergy, lastEnergy, energyRose = nil, nil, nil, false
 		Character.guardMemory = Guard.guardMemory()
 	end))
 end

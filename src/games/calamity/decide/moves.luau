@@ -47,6 +47,16 @@ function Moves.wantsEnergy(profile: Profile, settings: Settings): boolean
 	return false
 end
 
+-- Whether some allowed move can be used now, of one kind or of any.
+function Moves.hasReady(profile: Profile, settings: Settings, kind: string?): boolean
+	for _, move in profile.moves do
+		if move.ready and (kind == nil or move.kind == kind) and Moves.isAllowed(move, settings) then
+			return true
+		end
+	end
+	return false
+end
+
 -- Energy kept for the combo breaker and the domain answer. nil cost adds nothing.
 function Moves.reserve(profile: Profile, keepBurst: boolean?): number
 	if profile.energy == "none" then
@@ -234,7 +244,7 @@ function Moves.shouldCharge(profile: Profile, input: ChargeInput, state: ChargeS
 	-- A missing maximum is 100 only when the user said there is energy
 	local energyMax = profile.energyMax or (if profile.energyFrom == "you" then 100 else nil)
 	local energyNow = profile.energyNow
-	if profile.energy == "unknown" or not energyNow or not energyMax or energyMax <= 0 then
+	if profile.energy == "unknown" or not energyNow or (energyMax and energyMax <= 0) then
 		return stop("can't read your cursed energy")
 	end
 	if not input.wantsEnergy then
@@ -243,13 +253,14 @@ function Moves.shouldCharge(profile: Profile, input: ChargeInput, state: ChargeS
 	if input.busy or input.infinityUp then
 		return stop("busy")
 	end
-	local share = energyNow / energyMax
-	if share >= CHARGE_UNTIL then
+	-- Without a maximum only an unpaid move asks for energy, and the stall below ends it
+	local share = if energyMax then energyNow / energyMax else nil
+	if share and share >= CHARGE_UNTIL then
 		return stop("charged")
 	end
 	local since = state.since
 	if not since then
-		local low = profile.energy ~= "low" and share < CHARGE_BELOW
+		local low = profile.energy ~= "low" and share ~= nil and share < CHARGE_BELOW
 		if (not low and not input.unpaid) or input.now < (state.restUntil or 0) then
 			return stop("enough")
 		end
