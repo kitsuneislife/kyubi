@@ -4,7 +4,9 @@
 -- Each step, in this order: claim what the state needs, enter it if new, `step`, ask
 -- `next`, then check the timeout and progress. If the claim is refused the machine is
 -- paused: no `enter` or `step` runs and no timer counts. After a pause it asks `derive`
--- where it stands, so it never continues from an old position (ARB-11).
+-- where it stands, so it never continues from an old position (ARB-11). While another owner
+-- is in the way it goes on asking, so the state can still change and `exit` run; while the
+-- gate is closed nothing is asked.
 --
 -- A pause ends the lease, and with it everything a state began with that lease. So `enter`
 -- runs again in the same state whenever it goes on with another lease; its time goes on.
@@ -33,7 +35,9 @@ export type State = {
 	-- Ending states (Done, SetAside) have only `terminal` and `text`.
 	terminal: ("done" | "setAside")?,
 	timeout: number?, -- seconds, required unless terminal
-	onTimeout: string?, -- a state or Machine.RETRY, required unless terminal
+	-- A state or Machine.RETRY, required unless terminal. Only RETRY counts as a failure, so
+	-- states that time out into each other never end.
+	onTimeout: string?,
 	need: { string }?, -- resources; none means it only watches
 	want: { string }?,
 	rung: number?, -- when it differs from the machine's, e.g. a raid in progress
@@ -50,7 +54,7 @@ export type State = {
 }
 
 export type Definition = {
-	name: string, -- the arbiter owner, shown to the player
+	name: string, -- the arbiter owner, shown to the player; two machines need two names
 	rung: number,
 	initial: string,
 	setAside: string, -- the terminal state used when retries run out
@@ -171,10 +175,8 @@ function Machine.new(def: Definition, arbiter: Arbiter.Arbiter, ctx: any): Machi
 end
 
 function Machine._resolve(self: Machine, text: Text?, snapshot: any): string?
-	if type(text) == "function" then
-		return text(snapshot, self._ctx)
-	end
-	return text
+	local value = if type(text) == "function" then text(snapshot, self._ctx) else text
+	return if value ~= "" then value else nil
 end
 
 function Machine._report(self: Machine, text: string, why: string?, secondsLeft: number?): Status
@@ -248,6 +250,9 @@ end
 
 function Machine._fail(self: Machine, why: string, snapshot: any): Status
 	local cooldown = if self._def.cooldown then self._def.cooldown(snapshot) else nil
+	if cooldown and not (cooldown > 0 and cooldown < math.huge) then
+		cooldown = nil -- no wait at all would try again every frame
+	end
 	self._failures += 1
 	local wait = RETRY_WAITS[self._failures]
 	if cooldown or not wait then
@@ -424,6 +429,9 @@ end
 -- `lease` is the caller's, for a machine that works for another one.
 function Machine.step(self: Machine, snapshot: any, dt: number, lease: Arbiter.Lease?): Status
 	self._borrowed = lease
+	if not (dt > 0 and dt < math.huge) then
+		dt = 0
+	end
 	if self._phase == "off" or self._phase == "done" or self._phase == "setAside" then
 		return self._status
 	end
@@ -442,6 +450,10 @@ function Machine.step(self: Machine, snapshot: any, dt: number, lease: Arbiter.L
 	self._arbiter:step() -- a lease that ran out in a long frame is a pause: derive first
 	if self._run ~= run then
 		return self._status
+	end
+	local open, closed = self._arbiter:gate()
+	if not open then
+		return self:_pause(closed or "waiting for the game") -- there may be no character to read
 	elseif self._derive then
 		local name = (if def.derive then def.derive(self._state, snapshot) else nil) or self._state
 		self._derive = false -- a loss during the claim below sets it again

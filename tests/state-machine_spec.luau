@@ -694,6 +694,71 @@ test("a fight says what its caller does not hold", function()
 	eq(world.fight:status().text, "Paused: Boss farm does not hold attack")
 end)
 
+test("a cooldown that is no real wait is ignored", function()
+	for _, cooldown in { 0, -5, 0 / 0, math.huge } do
+		local world, machine = setup(function(def)
+			def.cooldown = function()
+				return cooldown
+			end
+		end)
+		machine:start()
+		world.snap.broken = true
+		eq(world.run(0.125).phase, "retrying", cooldown)
+	end
+end)
+
+test("stopped while its claim tells the losers, it holds nothing", function()
+	local world, machine = setup()
+	world.arb:claim({
+		owner = "Idle",
+		rung = Ladder.IDLE,
+		need = { "move" },
+		reason = "Idle",
+		onLost = function()
+			machine:stop()
+		end,
+	})
+	machine:start()
+	eq(world.run(0.125).phase, "off")
+	eq(world.arb:holderOf("move"), nil)
+end)
+
+test("while the gate is closed no callback runs", function()
+	local derived = 0
+	local world, machine = setup(function(def)
+		def.derive = function()
+			derived += 1
+			return "Fight"
+		end
+	end)
+	machine:start()
+	world.open = false
+	world.run(1)
+	eq(derived, 0)
+	world.open = true
+	eq(world.run(0.125).state, "Fight")
+end)
+
+test("an empty text shows the state's name", function()
+	local world, machine = setup(function(def)
+		def.states.Travel.text = function()
+			return ""
+		end
+	end)
+	machine:start()
+	eq(world.run(0.25).text, "Travel")
+end)
+
+test("a frame without a real length does not break the clock", function()
+	local world, machine = setup()
+	machine:start()
+	world.run(0.125)
+	for _, dt in { 0 / 0, -5, math.huge } do
+		eq(machine:step(world.snap, dt).phase, "running", dt)
+	end
+	eq(world.run(60).phase, "retrying")
+end)
+
 print(string.format("state-machine_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("state-machine_spec failed", 0)
