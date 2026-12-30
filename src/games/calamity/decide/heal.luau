@@ -101,4 +101,67 @@ function Heal.pickHeal(profile: Profile, context: Context): Choice
 	return { kind = if context.canUseBathhouse then "bathhouse" else "wait" }
 end
 
+-- One recovery: when to try the next heal, whether tries help, and since when we are not hit
+local TRY_GAP = { item = 8, move = 1.5 } -- seconds; 8 is the farm's bandage pace
+local WORTH = 5 -- percent of health a working bandage must give
+local HIT = 3 -- percent lost at once; less is poison or bleeding, which must not stop the healing
+local GAIN = 1
+
+local Healer = {}
+Healer.__index = Healer
+
+function Heal.healer(): any
+	return setmetatable({ blindTries = 0, tried = nil, health = nil, low = nil, gainAt = nil, hurtAt = nil }, Healer)
+end
+
+-- Call every tick, also between recoveries
+function Healer.observe(self: any, health: number, now: number)
+	if self.health and self.health - health >= HIT then
+		self.hurtAt = now
+	end
+	self.health = health
+	if self.low == nil or health >= self.low + GAIN then
+		self.low, self.gainAt = health, now
+	else
+		self.low = math.min(self.low, health)
+	end
+end
+
+function Healer.quietFor(self: any, now: number): number
+	return if self.hurtAt then now - self.hurtAt else math.huge
+end
+
+-- Seconds without gaining health
+function Healer.flatFor(self: any, now: number): number
+	return if self.gainAt then now - self.gainAt else 0
+end
+
+-- A new recovery counts its flat time from its own start
+function Healer.begin(self: any, now: number)
+	self.low, self.gainAt = self.health, now
+end
+
+-- The heal to use now, or nil while the last one works
+function Healer.pick(self: any, profile: Profile, now: number): Choice?
+	local tried = self.tried
+	if tried then
+		if now - tried.at < TRY_GAP[tried.kind] then
+			return nil
+		end
+		if tried.kind == "item" then
+			self.blindTries = if self.health - tried.health >= WORTH then 0 else self.blindTries + 1
+		end
+		self.tried = nil
+	end
+	local choice = Heal.pickHeal(profile, {
+		missing = 100 - self.health,
+		quietFor = self:quietFor(now),
+		blindTries = self.blindTries,
+	})
+	if TRY_GAP[choice.kind] then
+		self.tried = { kind = choice.kind, at = now, health = self.health }
+	end
+	return choice
+end
+
 return Heal
