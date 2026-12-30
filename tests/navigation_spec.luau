@@ -537,6 +537,49 @@ test("texts: no distance before it is known, and a capital to start with", funct
 	eq(world.run(goal, 10, is("failed")).text, "The noticeboard is not on the map right now")
 end)
 
+local function newErrand(world)
+	return Errand.new({
+		clock = world.clock, arbiter = world.arbiter, navigation = world.nav, owner = "Farm", rung = 8,
+		reason = "the farm is moving",
+	})
+end
+
+test("going back and forth between two goals keeps the tries of each", function()
+	local world = newWorld()
+	local errand = newErrand(world)
+	world.safe = true
+	local status = ""
+	for _ = 1, 40 do
+		status = runErrand(world, errand, pointGoal(100, { key = "one" }), 0.5)
+		runErrand(world, errand, pointGoal(100, { key = "two" }), 0.5)
+	end
+	eq(status, "aside")
+	eq(runErrand(world, errand, pointGoal(500, { label = "a shop" }), 1), "waiting")
+	world.safe = false
+	eq(runErrand(world, errand, pointGoal(100, { label = "a shop" }), 10), "arrived", "same name, another place")
+end)
+
+test("a goal set aside says so until the two minutes are over", function()
+	local world = newWorld()
+	local errand = newErrand(world)
+	world.safe = true
+	runErrand(world, errand, pointGoal(100), 30)
+	world.safe = false
+	for _ = 1, 11 do
+		eq(runErrand(world, errand, pointGoal(100), 9), "aside")
+	end
+	eq(runErrand(world, errand, pointGoal(100), 30), "arrived")
+end)
+
+test("an errand held by typing reads as paused, with the reason", function()
+	local world = newWorld()
+	local errand = newErrand(world)
+	world.view.typing = "you are typing"
+	local status, text = runErrand(world, errand, pointGoal(100), 1)
+	eq(status, "paused")
+	eq(text, "Waiting: you are typing")
+end)
+
 print(("navigation_spec: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("navigation_spec failed")
