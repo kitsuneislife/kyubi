@@ -376,6 +376,14 @@ return function(ctx)
 			}
 		end
 
+		-- Whether the game itself shows our guard up; true when that can't be read, so it never counts as refused
+		function GameAdapter.isGuardShown()
+			local ch = LocalPlayer.Character
+			local beh = ch and GameAdapter.getLocalBehavior()
+			if not beh or ch:GetAttribute("state") == "Block" then return true end
+			return beh:GetBehavior("Block") ~= nil or beh:GetBehavior("Blocking") ~= nil or beh:GetBehavior("Parry") ~= nil
+		end
+
 		-- A value of a game module, or nil when any step of the path is missing
 		local function readPath(node, ...)
 			for _, key in ipairs({ ... }) do

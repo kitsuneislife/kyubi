@@ -1,6 +1,7 @@
 -- Reads the raw facts of the player's character and keeps the profile that every system asks (ctx.Character).
 return function(ctx)
 	local Workspace = game:GetService("Workspace")
+	local Guard = require("../decide/guard")
 	local MoveRules = require("../decide/move-rules")
 	local Profile = require("../decide/profile")
 	local LocalPlayer = ctx.LocalPlayer
@@ -12,7 +13,8 @@ return function(ctx)
 	-- A status without the St_ prefix must match exactly: a word search would also find a resistance
 	local BARE_STATUSES = { sealed = true, confiscated = true, burntout = true, burnout = true, brokenarm = true, armbroken = true }
 
-	local Character = {}
+	-- guardMemory: the parry engine reports its guards here, and the profile asks whether they work
+	local Character = { guardMemory = Guard.guardMemory() }
 	ctx.Character = Character
 
 	local cached, cachedAt = nil, 0
@@ -144,7 +146,11 @@ return function(ctx)
 	function Character.profile()
 		local now = os.clock()
 		if cached and now - cachedAt < REFRESH_SEC then return cached end
-		cached = Profile.build(readFacts(), { energy = setting("BuildEnergy"), fight = setting("BuildFight") })
+		cached = Profile.build(
+			readFacts(),
+			{ energy = setting("BuildEnergy"), fight = setting("BuildFight") },
+			{ guardRefused = Character.guardMemory:state(now) == "refused" }
+		)
 		cachedAt = now
 		for _, name in ipairs(cached.unknownStatuses) do
 			if not loggedStatuses[name] then
@@ -176,5 +182,6 @@ return function(ctx)
 	-- A new life starts with nothing learned
 	ctx.regConn(LocalPlayer.CharacterAdded:Connect(function()
 		cached, highestEnergy = nil, nil
+		Character.guardMemory = Guard.guardMemory()
 	end))
 end

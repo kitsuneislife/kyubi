@@ -110,6 +110,9 @@ return function(ctx)
 		if cf and cf:IsA("RemoteEvent") then
 			regConn(cf.OnClientEvent:Connect(function(state)
 				if not isAliveEpoch() then return end
+				if state == "parry" or state == "block" or state == "guardbroken" then
+					ctx.Character.guardMemory:worked()
+				end
 				if state == "parry" then
 					GameAdapter.onParryOutcome(os.clock())
 				elseif state == "block" then
@@ -124,6 +127,10 @@ return function(ctx)
 	regConn(RunService.Heartbeat:Connect(function()
 		if not isAliveEpoch() then return end
 		ctx.elevateThread()
+		local memory = ctx.Character.guardMemory
+		if memory.attempt then
+			memory:step(GameAdapter.isGuardShown(), os.clock())
+		end
 		local ok, err = pcall(stepEngine)
 		if not ok then
 			warn("[Fluffy Calamity][ParryEngine] " .. tostring(err))

@@ -1,5 +1,6 @@
 -- Decides each frame: parry, block, dodge or wait.
 return function(ctx)
+	local Guard = require("../decide/guard")
 	local parry = ctx.parry
 	local AC_LIMITS = ctx.AC_LIMITS
 	local S = ctx.S
@@ -65,6 +66,12 @@ return function(ctx)
 				hitEta      = candidate.eta,
 				effParryWin = effParryWin,
 			})
+			-- Only a clean guard can prove that guarding does nothing: lag and bad angles look the same
+			if fired and (status == "raised" or status == "guard_raised") then
+				local clean = candidate.facing ~= false and not ref.blockBypass and not ref.guardbreak
+					and not defState.stunned and candidate.eta >= pingCompSec and ctx.getPingMs() < 250
+				ctx.Character.guardMemory:pressed(clean, now + candidate.eta, now)
+			end
 			if fired then
 				ref.triggered = true
 				ref.triggeredAt = now
@@ -515,13 +522,15 @@ return function(ctx)
 
 		if S.parry.enabled and #candidates > 0 then
 			local defState = GameAdapter.getDefenseState()
+			local profile = ctx.Character.profile()
 			local preFeintLead = math.clamp((pingMs / 1000) + 0.055, 0.115, 0.21)
 			local feintWaitFloor = math.max(0.055, pingCompSec * 0.78)
 			local turning = false
 			for i = 1, #candidates do
 				local bestCandidate = candidates[i]
 				local ref = bestCandidate.ref
-				local action, fallbackNote = ParryEngine.chooseAction(ref, defState, S.parry, bestCandidate.eta, effParryWin)
+				local threat, usable = Guard.adapt(ref, defState, profile.guard, profile.canGuard)
+				local action, fallbackNote = ParryEngine.chooseAction(threat, usable, S.parry, bestCandidate.eta, effParryWin)
 				-- Verified live v1328 (facingRule = "front_cone"): holding F while facing away takes full unblocked damage;
 				-- if the threat origin is outside our front guard cone and Dodge is available, route cleanly to Dodge.
 				if (action == "Parry" or action == "Block") and bestCandidate.origin and myHrp then
@@ -531,6 +540,7 @@ return function(ctx)
 						local cosAngle = myFlatLook.Unit:Dot(toThreat.Unit)
 						local minCos = (AC_LIMITS.guard and AC_LIMITS.guard.facingConeCos) or 0.4226
 						if cosAngle < minCos then
+							bestCandidate.facing = false
 							if S.parry.autoFace then
 								fallbackNote = fallbackNote or "turning"
 							elseif defState.canDodge and (S.parry.mode or "Smart (Parry+Dodge)") ~= "Parry Only" then
@@ -596,11 +606,14 @@ return function(ctx)
 			candidates[1].ref.lastGateReason = "ap_off"
 		end
 
+		local profile = ctx.Character.profile()
+		local hitsToBreak = (profile.canGuard and not profile.fragile) and 2 or 1
 		-- Burst works through stun and nothing lands during it (28.9 s cooldown, live v1328). Use it on the second
-		-- hit of a chain, a broken guard, or when a parried punch left us stunned with another hit coming
+		-- hit of a chain, a broken guard, or when a parried punch left us stunned with another hit coming.
+		-- The first hit is reason enough for a character that is fragile or can't guard
 		if S.parry.enabled and S.parry.comboBreaker and now - (engineState.lastBurstAt or 0) > 0.5
 			and GameAdapter.getDefenseState().stunned
-			and ((engineState.comboHits or 0) >= 2 and now - engineState.lastHitAt < 0.6
+			and ((engineState.comboHits or 0) >= hitsToBreak and now - engineState.lastHitAt < 0.6
 				or candidates[1] and candidates[1].eta > 0.06 and candidates[1].eta < 0.6)
 		then
 			engineState.lastBurstAt = now

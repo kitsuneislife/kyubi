@@ -169,6 +169,11 @@ return function(ctx)
 	local function recordServerOutcome(kind, attName, note)
 		local now = os.clock()
 		engineState.lastOutcomeClock = now
+		if kind == "HIT" then
+			ctx.Character.guardMemory:healthLost(now)
+		elseif kind ~= "PERFECT_DODGE" then
+			ctx.Character.guardMemory:worked()
+		end
 		if kind == "PERFECT_PARRY" then
 			Telemetry.stats.perfectParry = (Telemetry.stats.perfectParry or 0) + 1
 			GameAdapter.markPerfectParry(now)
