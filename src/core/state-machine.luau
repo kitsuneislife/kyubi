@@ -10,6 +10,10 @@
 -- runs again in the same state whenever it goes on with another lease; its time goes on.
 -- Write `enter` so that it can run twice without an `exit` in between.
 --
+-- A machine may work for another one, as combat does for a raid. The caller passes its own
+-- lease to `step`; the machine then claims and releases nothing. In the caller's state:
+-- `enter` starts it, `step` steps it, `exit` stops it; the caller's `onLost` calls `lose`.
+--
 -- Callbacks that throw are not caught here: run `step` through the error log's `run`, and
 -- call `stop` when the log says the feature has stopped.
 
@@ -84,6 +88,7 @@ type MachineData = {
 	_failures: number,
 	_reason: string,
 	_lease: Arbiter.Lease?,
+	_borrowed: Arbiter.Lease?, -- the caller's, while it works for another machine
 	_mark: number?, -- last progress that counted; the best one when it has a direction
 	_remark: boolean, -- the first reading after a pause may be worse than the best one
 	_stalled: number,
@@ -154,6 +159,7 @@ function Machine.new(def: Definition, arbiter: Arbiter.Arbiter, ctx: any): Machi
 		_failures = 0,
 		_reason = "",
 		_lease = nil,
+		_borrowed = nil,
 		_mark = nil,
 		_remark = false,
 		_stalled = 0,
@@ -272,10 +278,46 @@ function Machine._lose(self: Machine)
 	self._derive = true
 end
 
+-- Tells a machine that works for another one what the caller's lease lost. Only a resource
+-- its state needs concerns it.
+function Machine.lose(self: Machine, lost: Arbiter.Lost)
+	if not self._lease then
+		return
+	end
+	local kept = lost.kept
+	for _, resource in self._def.states[self._state].need or {} do
+		kept = kept and not table.find(lost.resources, resource)
+	end
+	if not kept then
+		self:_lose()
+	end
+	if self._def.onLost then
+		self._def.onLost(self._ctx, { cause = lost.cause, resources = lost.resources, kept = kept, winner = lost.winner })
+	end
+end
+
+-- The same as `_acquire` with the caller's lease.
+function Machine._borrow(self: Machine, need: { string }, lease: Arbiter.Lease): string?
+	for _, resource in need do
+		if not self._arbiter:isValid(lease, resource) then
+			self:_lose()
+			local holder = self._arbiter:holderOf(resource)
+			return if holder and holder.owner ~= lease.owner
+				then holder.reason
+				else `{lease.owner} does not hold {resource}`
+		end
+	end
+	self._lease = lease
+	return nil
+end
+
 -- Holds what the state needs. Returns the reason when it cannot.
 function Machine._acquire(self: Machine, name: string, snapshot: any): string?
 	local state = self._def.states[name]
 	local need = state.need
+	if self._borrowed then
+		return self:_borrow(need or {}, self._borrowed)
+	end
 	if not need or #need == 0 then
 		if self._lease then
 			self._lease = nil
@@ -379,7 +421,9 @@ function Machine._pause(self: Machine, reason: string): Status
 end
 
 -- Call every frame while the activity is the queue's current one. `dt` is the frame time.
-function Machine.step(self: Machine, snapshot: any, dt: number): Status
+-- `lease` is the caller's, for a machine that works for another one.
+function Machine.step(self: Machine, snapshot: any, dt: number, lease: Arbiter.Lease?): Status
+	self._borrowed = lease
 	if self._phase == "off" or self._phase == "done" or self._phase == "setAside" then
 		return self._status
 	end
@@ -417,24 +461,24 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 	end
 	self._phase = "running"
 
-	local state, lease = def.states[self._state], self._lease
+	local state, held = def.states[self._state], self._lease
 	if self._entered then
 		self._elapsed += dt
 	end
-	if not self._ready or self._readyLease ~= lease then
+	if not self._ready or self._readyLease ~= held then
 		self._entered = true -- before the call: a failed `enter` may have pressed a key
 		if state.enter then
-			state.enter(self._ctx, snapshot, lease)
+			state.enter(self._ctx, snapshot, held)
 		end
 		if self._run == run then
-			self._ready = self._lease == lease
-			self._readyLease = lease
+			self._ready = self._lease == held
+			self._readyLease = held
 			self._remark = true
 		end
 	end
 	-- `enter` may have cost the lease by claiming something itself
-	if self._run == run and self._lease == lease and state.step then
-		state.step(self._ctx, snapshot, dt, lease)
+	if self._run == run and self._lease == held and state.step then
+		state.step(self._ctx, snapshot, dt, held)
 	end
 	if self._run ~= run then
 		return self._status

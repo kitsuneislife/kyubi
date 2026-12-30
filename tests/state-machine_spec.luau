@@ -576,6 +576,124 @@ test("after a pause progress is measured from where it goes on", function()
 	eq(levels, 0)
 end)
 
+-- A fight that belongs to its caller, as combat does for a boss farm, a raid or a job.
+local function withFight(change)
+	local world, caller
+	local function note(text)
+		return function()
+			table.insert(world.log, text)
+		end
+	end
+	local fight = {
+		name = "Combat",
+		rung = Ladder.ACTIVITY,
+		initial = "Approach",
+		setAside = "Failed",
+		states = {
+			Approach = {
+				text = "Closing in",
+				timeout = 5,
+				onTimeout = Machine.RETRY,
+				need = { "move" },
+				enter = note("enter Approach"),
+				exit = note("exit Approach"),
+			},
+			Hit = { text = "Hitting", timeout = 5, onTimeout = Machine.RETRY, need = { "attack" }, enter = note("enter Hit"), exit = note("exit Hit") },
+			Failed = { terminal = "setAside", text = "Gave up" },
+			Won = { terminal = "done", text = "Won" },
+		},
+		next = function(state, snapshot)
+			if snapshot.hp <= 0 then
+				return "Won"
+			end
+			return if state == "Approach" and snapshot.close then "Hit" else nil
+		end,
+		onLost = note("fight lost"),
+	}
+	world, caller = setup(function(def, made)
+		def.initial = "Fight"
+		def.states.Fight.text = function(_, ctx)
+			return if ctx.fight then ctx.fight:status().text else "Fighting"
+		end
+		def.states.Fight.enter = function(ctx)
+			ctx.fight:start()
+		end
+		def.states.Fight.step = function(ctx, snapshot, dt, lease)
+			ctx.fight:step(snapshot, dt, lease)
+		end
+		def.states.Fight.exit = function(ctx)
+			ctx.fight:stop()
+		end
+		def.onLost = function(ctx, lost)
+			ctx.fight:lose(lost)
+		end
+		if change then
+			change(def, made)
+		end
+	end)
+	world.fight = Machine.new(fight, world.arb, world)
+	return world, caller
+end
+
+test("a fight runs under its caller's lease, and ends with it", function()
+	local world, caller = withFight()
+	caller:start()
+	world.run(0.25)
+	eq(world.fight:status().phase, "running")
+	eq(world.arb:holderOf("move").owner, "Boss farm")
+	eq(world.arb:status().text, "Closing in")
+	world.snap.close = true
+	world.run(0.25)
+	eq(world.fight:status().state, "Hit")
+	world.snap.hp = 0
+	eq(world.run(0.25).phase, "done")
+	eq(count(world.log, "exit Hit"), 1)
+	eq(world.fight:status().phase, "off")
+	eq(world.arb:holderOf("move"), nil)
+end)
+
+test("a caller that is paused pauses its fight, which enters again after it", function()
+	local world, caller = withFight()
+	caller:start()
+	world.run(3)
+	interrupt(world, 4)
+	eq(count(world.log, "fight lost"), 1)
+	eq(count(world.log, "enter Approach"), 1)
+	eq(world.run(1.5).phase, "running")
+	eq(world.fight:status().phase, "running", "four seconds of defense are not its time")
+	eq(count(world.log, "enter Approach"), 2)
+	caller:stop()
+	eq(count(world.log, "exit Approach"), 1)
+end)
+
+test("a wanted resource of the caller that its fight needs pauses only the fight", function()
+	local world, caller = withFight()
+	world.snap.close = true
+	caller:start()
+	world.run(0.5)
+	for _ = 1, 8 do
+		world.arb:claim({ owner = "Parry", rung = Ladder.DEFENSE, need = { "attack" }, reason = "Defending" })
+		eq(world.run(0.125).phase, "running")
+	end
+	eq(world.fight:status().text, "Paused: Defending")
+	eq(count(world.log, "fight lost"), 1)
+	eq(count(world.log, "enter Hit"), 1)
+	world.arb:release("Parry")
+	world.run(0.25)
+	eq(world.fight:status().phase, "running")
+	eq(count(world.log, "enter Hit"), 2)
+end)
+
+test("a fight says what its caller does not hold", function()
+	local world, caller = withFight(function(def)
+		def.states.Fight.want = nil
+	end)
+	world.snap.close = true
+	caller:start()
+	world.run(0.5)
+	eq(world.fight:status().text, "Paused: Boss farm does not hold attack")
+end)
+
 print(string.format("state-machine_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("state-machine_spec failed", 0)
