@@ -88,6 +88,7 @@ return function(ctx)
 				return last and last.feature .. ": " .. last.message or "none"
 			end,
 		}
+		for id, read in pairs(ctx.debugPage.infos) do INFOS[id] = read end
 		local shown = {}
 		local function refresh()
 			if win.state ~= "open" then return end
@@ -140,6 +141,8 @@ return function(ctx)
 			ctx.lastServerSwitchAt = os.clock()
 			ctx.Guards.serverHop()
 		end)
+
+		for id, press in pairs(ctx.debugPage.actions) do win:onPress(id, press) end
 
 		ctx.status:onChange(function(raw) win:status(raw) end)
 	end

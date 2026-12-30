@@ -620,6 +620,9 @@ function World.new(opts)
 		isfolder = function(path)
 			return store.folders[path] == true
 		end,
+		delfolder = function(path)
+			store.folders[path] = nil
+		end,
 		listfiles = function(dir)
 			local out = {}
 			for path in files do

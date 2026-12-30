@@ -4,9 +4,9 @@ return function(ctx)
 	local HttpService = game:GetService("HttpService")
 	local RunService = game:GetService("RunService")
 	local Stats = game:GetService("Stats")
+	local LogLines = require("./log-lines")
 	local ResumeRecord = require("./resume-record")
 	local Settings = require("./settings")
-	local warn = hub.warn
 	local ENV = ctx.ENV
 	local EPOCH = ctx.EPOCH
 	local LocalPlayer = ctx.LocalPlayer
@@ -90,7 +90,7 @@ return function(ctx)
 			while isAliveEpoch() do
 				local ok, err = pcall(fn)
 				if not ok then
-					warn(("[Fluffy Calamity][%s] %s"):format(tostring(name), tostring(err)))
+					hub.recorder:log("error", "script", "%s: %s", tostring(name), tostring(err))
 					task.wait(0.5)
 				end
 			end
@@ -103,6 +103,7 @@ return function(ctx)
 	ctx.waitingNotices = {}
 	function ctx.notify(title, text, duration)
 		local notice = { title = tostring(title or "Kyubi"), text = tostring(text or ""), duration = tonumber(duration) }
+		hub.recorder:log("info", "ui", "Told you: %s: %s", notice.title, notice.text)
 		if ctx.window then
 			pcall(ctx.window.notify, ctx.window, notice)
 		elseif #ctx.waitingNotices < 10 then
@@ -197,22 +198,10 @@ return function(ctx)
 		end)
 	end
 
-	-- Local event log: the last 200 events in memory, and one line each in a workspace file. Nothing leaves the machine.
-	local EVENT_LOG_FILE = "KyubiCalamity_events.log"
-	ctx.events = {}
+	-- A line of the debug log for something that happened (core/recorder.luau). Nothing leaves the machine.
 	function ctx.logEvent(title, description)
-		local entry = { at = os.time(), title = tostring(title), text = tostring(description or "") }
-		local events = ctx.events
-		events[#events + 1] = entry
-		if #events > 200 then table.remove(events, 1) end
-		if type(appendfile) ~= "function" then return end
-		local line = ("%s  %s: %s\n"):format(os.date("%Y-%m-%d %H:%M:%S", entry.at), entry.title, entry.text)
-		task.spawn(pcall, function()
-			if type(isfile) == "function" and type(writefile) == "function" and not isfile(EVENT_LOG_FILE) then
-				writefile(EVENT_LOG_FILE, "")
-			end
-			appendfile(EVENT_LOG_FILE, line)
-		end)
+		local level, category = LogLines.event(title)
+		hub.recorder:log(level, category, "%s: %s", tostring(title), tostring(description or ""))
 	end
 
 	-- Restarting the script in the next server is the loader's work (src/core/reload when it runs without

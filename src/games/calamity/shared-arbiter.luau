@@ -4,6 +4,7 @@
 -- Its gate does not know about the staff pause: every consumer keeps its own check, because
 -- Unlock All Shrines looks only between two shrines.
 local Arbiter = require("../../core/arbiter")
+local LogLines = require("./log-lines")
 
 return function(ctx)
 	local GameAdapter = ctx.GameAdapter
@@ -20,5 +21,6 @@ return function(ctx)
 		onError = function(owner, err)
 			ctx.logEvent("Error", ("%s: %s"):format(tostring(owner), tostring(err)))
 		end,
+		onEvent = LogLines.arbiter(ctx.hub.recorder),
 	})
 end
