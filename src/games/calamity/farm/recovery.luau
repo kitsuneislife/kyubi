@@ -1,6 +1,5 @@
 -- Runs activities/recover for the farm: where the safe pocket is, how to get there and how to heal.
 return function(ctx)
-	local Arbiter = require("../../../core/arbiter")
 	local Recover = require("../activities/recover")
 	local farm = ctx.farm
 	local AC_LIMITS = ctx.AC_LIMITS
@@ -43,44 +42,17 @@ return function(ctx)
 		}
 	end
 
-	-- Until the travel service is in this build, the farm's own step does the same trip
-	local direct = {}
-	function direct:go(_, goal)
-		local hrp = frame.hrp
-		self.distance = (goal.at - hrp.Position).Magnitude
-		Movement.setFarmDriving(true)
-		if self.distance > goal.reach then
-			Movement.stepTowardPoint(frame.char, hrp, goal.at, goal.speed, frame.dt, 0)
-		else
-			hrp.CFrame = hrp.CFrame.Rotation + goal.at
-		end
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		Movement.armSoftLanding(0.5)
-		return goal
-	end
-	function direct:poll(goal)
-		return { status = if self.distance <= goal.reach then "arrived" else "travelling" }
-	end
-	function direct:stop()
-		Movement.setFarmDriving(false)
-	end
-
-	local function travel()
-		return ctx.navigation or direct
-	end
-
 	local recover = Recover.new({
 		clock = os.clock,
-		arbiter = ctx.arbiter or Arbiter.new({ clock = os.clock, gate = function() return true end }),
+		arbiter = ctx.arbiter,
 		hands = {
 			refuge = refuge,
 			go = function(lease, goal)
 				farm.underneathActive = true
-				return travel():go(lease, goal)
+				return ctx.navigation:go(lease, goal)
 			end,
-			poll = function(trip) return travel():poll(trip) end,
-			stop = function(owner) travel():stop(owner) end,
+			poll = function(trip) return ctx.navigation:poll(trip) end,
+			stop = function(owner) ctx.navigation:stop(owner) end,
 			useItem = function() -- only bandages are known to heal
 				local remote = farm.getRemote("Bandaging", "RemoteEvent")
 				if remote then pcall(remote.FireServer, remote, "start") end
@@ -121,10 +93,8 @@ return function(ctx)
 			ctx.notify("Low Health", "Nothing is healing you. Get bandages, or turn the farm off for a while.", 6)
 			return false -- still in a fight, it hides again on the next frame
 		end
-		if recover:isResting() then
-			farm.dismountUnderneathIfNeeded(myChar, myHrp)
-			Movement.setFarmDriving(false)
-		end
+		Movement.setFarmDriving(false) -- the travel service moves the character now, not the farm
+		if recover:isResting() then farm.dismountUnderneathIfNeeded(myChar, myHrp) end
 		return true
 	end
 end
