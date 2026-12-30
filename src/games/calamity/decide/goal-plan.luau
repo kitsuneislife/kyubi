@@ -1,13 +1,17 @@
 --!strict
 -- Turns the chosen goal into a plan: which activities, in what order, with what arguments.
--- Goals, fillers and activities are the keys of FarmGoal, FarmFiller and FarmQueue in
--- settings.luau. The plan is built at run time and never written to the settings (SET-6).
+-- The queue that runs it and the menu that shows it read the same plan. Pure: it reads the
+-- settings through `get` and never writes them (SET-6). An activity with nothing to do says
+-- so itself and the next one runs, so no game condition is here.
 
 export type Arguments = {
 	jobs: number?, -- jobs to do; 0 has no limit
 	runs: number?, -- raids to run; 0 has no limit
+	arena: string?, -- raid id that replaces FarmRaidArena
 	turn: boolean?, -- the limit is a turn: the next entry works, then this one again
 	noBounties: boolean?, -- another entry does the bounties
+	whileWaiting: boolean?, -- jobs: let the next entry work until the phone rings
+	vouchOnly: boolean?, -- grade: nothing but the vouch
 }
 
 export type Plan = {
@@ -16,13 +20,9 @@ export type Plan = {
 	reason: string?, -- why the plan is empty
 }
 
-export type Options = {
-	filler: string, -- FarmFiller
-	queue: { { id: string, on: boolean } }, -- FarmQueue and FarmQueueOn, for Custom
-	raidRuns: number, -- FarmRaidRuns
-	waitEnemies: boolean, -- FarmJobWaitEnemies: fight nearby enemies until the phone rings
-	reroll: (() -> { string })?, -- what Reroll wants now
-}
+export type Get = (id: string) -> any
+-- What Reroll wants now: its order, and arguments that replace the usual ones.
+export type Reroll = () -> ({ string }, { [string]: Arguments }?)
 
 local OFF = "off" -- Schema.OFF
 local ACTIVITIES = table.freeze({
@@ -35,68 +35,99 @@ local ACTIVITIES = table.freeze({
 	nearby = "Nearby enemies",
 	grade = "Grade up",
 } :: { [string]: string })
--- The grade goal does its own errands (vouch, points, assessment); jobs earn it the grade
--- experience between them.
+-- grade comes first because it is short and only ready when something is due: a vouch, points
+-- to spend, an assessment. Bosses are what is left to someone who has no phone jobs.
 local FIXED = table.freeze({
-	level = { "quests", "jobs", "nearby" },
-	job = { "jobs" },
-	grade = { "grade", "jobs" },
+	level = { "grade", "quests", "jobs", "nearby" },
+	job = { "grade", "jobs" },
+	grade = { "grade", "jobs", "boss" },
 	raid = { "raid" },
 	boss = { "boss" },
+	reroll = { "quests", "raid" },
 } :: { [string]: { string } })
 local FILLED = table.freeze({ raid = true, boss = true } :: { [string]: boolean })
 
-local GoalPlan = { OFF = OFF, ACTIVITIES = ACTIVITIES }
+local GoalPlan = {
+	ACTIVITIES = ACTIVITIES,
+	-- For the menu: what a plan can name that is not in the player's own order.
+	extra = table.freeze({
+		{
+			key = "grade",
+			label = ACTIVITIES.grade,
+			about = "Gets the vouch, spends points and starts the assessment, each when it is due.",
+		},
+	}),
+}
 
-function GoalPlan.resolve(goal: string, options: Options): Plan
+local function arguments(goal: string, order: { string }, get: Get): { [string]: Arguments }
+	local list: { [string]: Arguments } = {}
+	for index, id in order do
+		if id == "raid" then
+			list.raid = { runs = get("FarmRaidRuns"), turn = goal == "custom" and #order > 1 }
+		elseif id == "jobs" then
+			local next_ = order[index + 1]
+			list.jobs = { jobs = 0, whileWaiting = next_ == "nearby" or (goal == "custom" and next_ ~= nil) }
+		elseif id == "quests" then
+			list.quests = { noBounties = table.find(order, "bounties") ~= nil }
+		elseif id == "grade" then
+			list.grade = { vouchOnly = goal ~= "grade" }
+		end
+	end
+	return list
+end
+
+function GoalPlan.resolve(get: Get, reroll: Reroll?): Plan
+	local goal = get("FarmGoal")
 	if goal == OFF then
 		return { order = {}, arguments = {}, reason = "Off" }
 	end
 	local order: { string } = {}
-	local function add(id: string?)
-		if id and ACTIVITIES[id] and not table.find(order, id) then
+	local function add(id: string)
+		if ACTIVITIES[id] and not table.find(order, id) then
 			table.insert(order, id)
 		end
 	end
 
+	local own: { [string]: Arguments }? = nil
 	local reason = `There is no goal called {goal}`
 	if goal == "custom" then
-		for _, entry in options.queue do
-			if entry.on then
-				add(entry.id)
+		local on = get("FarmQueueOn")
+		for _, id in get("FarmQueue") do
+			if on[id] then
+				add(id)
 			end
 		end
-		reason = "Your queue is empty. Turn on an activity in it"
-	elseif goal == "reroll" then
-		for _, id in if options.reroll then options.reroll() else {} do
-			add(id)
-		end
-		reason = "Reroll has nothing to do now"
+		reason = "Your order is empty. Turn on an activity in it"
 	else
-		for _, id in FIXED[goal] or {} do
-			add(id)
+		local list = FIXED[goal] or {}
+		if goal == "reroll" and reroll then
+			list, own = reroll()
+			reason = "Reroll has nothing to do now"
+		end
+		for _, id in list do
+			if id ~= "grade" or goal == "grade" or get("FarmAutoVouch") then
+				add(id)
+			end
 		end
 		if FILLED[goal] then
-			add(options.filler) -- "none" is not an activity
+			add(get("FarmFiller")) -- "none" is not an activity
 		end
 	end
 
 	local jobs = table.find(order, "jobs")
-	if jobs and options.waitEnemies and not table.find(order, "nearby") then
+	if jobs and goal ~= "custom" and get("FarmJobWaitEnemies") and not table.find(order, "nearby") then
 		table.insert(order, jobs + 1, "nearby")
 	end
-
-	local arguments: { [string]: Arguments } = {}
-	for _, id in order do
-		if id == "raid" then
-			arguments.raid = { runs = options.raidRuns, turn = goal == "custom" and #order > 1 }
-		elseif id == "jobs" then
-			arguments.jobs = { jobs = 0 }
-		elseif id == "quests" then
-			arguments.quests = { noBounties = table.find(order, "bounties") ~= nil }
-		end
+	local list = arguments(goal, order, get)
+	for id, replaced in own or {} do
+		list[id] = replaced
 	end
-	return { order = order, arguments = arguments, reason = if #order == 0 then reason else nil }
+	return { order = order, arguments = list, reason = if #order == 0 then reason else nil }
+end
+
+-- For the menu: the ids the goal runs, or nil when the player's own order runs.
+function GoalPlan.plan(get: Get): { string }?
+	return if get("FarmGoal") == "custom" then nil else GoalPlan.resolve(get).order
 end
 
 -- "Raids, then Side quests": shown before and while the plan runs.
@@ -111,4 +142,4 @@ function GoalPlan.text(plan: Plan): string
 	return table.concat(names, ", then ")
 end
 
-return GoalPlan
+return table.freeze(GoalPlan)

@@ -19,38 +19,43 @@ local function eq(actual, expected, what)
 	end
 end
 
-local function plan(goal, change)
-	local options = {
-		filler = "quests",
-		queue = { { id = "raid", on = true }, { id = "jobs", on = false }, { id = "quests", on = true }, { id = "raid", on = true } },
-		raidRuns = 2,
-		waitEnemies = false,
+local function resolve(goal, change, reroll)
+	local values = {
+		FarmGoal = goal,
+		FarmFiller = "quests",
+		FarmQueue = { "raid", "jobs", "quests", "raid" },
+		FarmQueueOn = { raid = true, quests = true },
+		FarmRaidRuns = 2,
+		FarmJobWaitEnemies = false,
+		FarmAutoVouch = true,
 	}
 	for key, value in change or {} do
-		options[key] = value
+		values[key] = value
 	end
-	return Plan.resolve(goal, options)
+	return Plan.resolve(function(id)
+		eq(Settings.schema.byId[id] ~= nil, true, id .. " is a setting")
+		eq(values[id] ~= nil, true, id)
+		return values[id]
+	end, reroll)
 end
-local function order(goal, change)
-	return table.concat(plan(goal, change).order, " ")
+local function order(goal, change, reroll)
+	return table.concat(resolve(goal, change, reroll).order, " ")
 end
 
 test("the plan of every goal", function()
 	eq(order("off"), "")
-	eq(order("level"), "quests jobs nearby")
-	eq(order("job"), "jobs")
-	eq(order("grade"), "grade jobs")
+	eq(order("level"), "grade quests jobs nearby")
+	eq(order("job"), "grade jobs")
+	eq(order("grade"), "grade jobs boss")
 	eq(order("raid"), "raid quests")
 	eq(order("boss"), "boss quests")
+	eq(order("reroll"), "quests raid")
 	eq(order("custom"), "raid quests", "an entry given twice runs once")
-	eq(order("reroll", { reroll = function()
-		return { "raid", "nonsense" }
-	end }), "raid")
 end)
 
-test("goals, fillers and queue entries are the ones in the settings", function()
+test("goals, activities and raids are the ones in the settings", function()
 	for _, option in Settings.schema.byId.FarmGoal.options do
-		eq(plan(option.key, { queue = {} }).reason ~= `There is no goal called {option.key}`, true, option.key)
+		eq(resolve(option.key).reason ~= `There is no goal called {option.key}`, true, option.key)
 	end
 	for _, option in Settings.activities do
 		eq(Plan.ACTIVITIES[option.key], option.label, option.key)
@@ -61,36 +66,62 @@ test("goals, fillers and queue entries are the ones in the settings", function()
 end)
 
 test("the filler only fills raids and bosses, and none adds nothing", function()
-	eq(order("raid", { filler = "none" }), "raid")
-	eq(order("boss", { filler = "jobs" }), "boss jobs")
-	eq(order("job", { filler = "quests" }), "jobs")
+	eq(order("raid", { FarmFiller = "none" }), "raid")
+	eq(order("boss", { FarmFiller = "jobs" }), "boss jobs")
+	eq(order("job", { FarmFiller = "jobs" }), "grade jobs")
 end)
 
-test("nearby enemies while waiting for a call come right after the jobs", function()
-	eq(order("job", { waitEnemies = true }), "jobs nearby")
-	eq(order("level", { waitEnemies = true }), "quests jobs nearby")
-	eq(order("raid", { waitEnemies = true }), "raid quests")
+test("a player who asks for vouches himself has no grade step outside the grade goal", function()
+	eq(order("job", { FarmAutoVouch = false }), "jobs")
+	eq(order("grade", { FarmAutoVouch = false }), "grade jobs boss")
+	eq(resolve("job").arguments.grade.vouchOnly, true)
+	eq(resolve("grade").arguments.grade.vouchOnly, false)
+end)
+
+test("what runs until the phone rings", function()
+	eq(order("job", { FarmJobWaitEnemies = true }), "grade jobs nearby")
+	eq(resolve("job", { FarmJobWaitEnemies = true }).arguments.jobs.whileWaiting, true)
+	eq(resolve("job").arguments.jobs.whileWaiting, false)
+	eq(resolve("grade").arguments.jobs.whileWaiting, false, "a boss is no way to pass the time")
+	eq(resolve("level").arguments.jobs.whileWaiting, true)
+	eq(order("raid", { FarmJobWaitEnemies = true }), "raid quests")
 end)
 
 test("bounties run once", function()
-	local queue = { { id = "quests", on = true }, { id = "bounties", on = true } }
-	eq(plan("custom", { queue = queue }).arguments.quests.noBounties, true)
-	eq(plan("level").arguments.quests.noBounties, false)
+	local own = { FarmQueue = { "quests", "bounties" }, FarmQueueOn = { quests = true, bounties = true } }
+	eq(resolve("custom", own).arguments.quests.noBounties, true)
+	eq(resolve("level").arguments.quests.noBounties, false)
 end)
 
-test("raid runs are a limit in a goal and a turn in the player's queue", function()
-	eq(plan("raid").arguments.raid.runs, 2)
-	eq(plan("raid").arguments.raid.turn, false)
-	eq(plan("custom").arguments.raid.turn, true)
-	eq(plan("custom", { queue = { { id = "raid", on = true } } }).arguments.raid.turn, false, "alone")
+test("raid runs are a limit in a goal and a turn in the player's order", function()
+	eq(resolve("raid").arguments.raid.runs, 2)
+	eq(resolve("raid").arguments.raid.turn, false)
+	eq(resolve("custom").arguments.raid.turn, true)
+	eq(resolve("custom", { FarmQueueOn = { raid = true } }).arguments.raid.turn, false, "alone")
 end)
 
-test("empty plans say why", function()
-	eq(plan("custom", { queue = {} }).reason, "Your queue is empty. Turn on an activity in it")
-	eq(plan("reroll").reason, "Reroll has nothing to do now")
-	eq(plan("dance").reason, "There is no goal called dance")
-	eq(Plan.text(plan("off")), "Off")
-	eq(Plan.text(plan("raid")), "Raids, then Side quests")
+test("Reroll supplies its own order and arena", function()
+	local plan = resolve("reroll", nil, function()
+		return { "raid", "nonsense" }, { raid = { runs = 0, arena = "ton" } }
+	end)
+	eq(table.concat(plan.order, " "), "raid")
+	eq(plan.arguments.raid.arena, "ton")
+	eq(resolve("reroll", nil, function()
+		return {}
+	end).reason, "Reroll has nothing to do now")
+end)
+
+test("empty plans say why, and the menu reads the same plan", function()
+	eq(resolve("custom", { FarmQueueOn = {} }).reason, "Your order is empty. Turn on an activity in it")
+	eq(resolve("dance").reason, "There is no goal called dance")
+	eq(Plan.text(resolve("off")), "Off")
+	eq(Plan.text(resolve("raid")), "Raids, then Side quests")
+	eq(Plan.plan(function()
+		return "custom"
+	end), nil)
+	eq(#Plan.plan(function()
+		return "off"
+	end), 0)
 end)
 
 print(string.format("goal-plan_spec: %d passed, %d failed", passed, failed))
