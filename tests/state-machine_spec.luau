@@ -223,7 +223,7 @@ test("paused time does not count and nothing runs", function()
 	eq(world.run(0.875).phase, "paused")
 	eq(world.run(29.875).phase, "running")
 	eq(world.run(0.5).phase, "retrying")
-	eq(count(world.log, "enter Travel"), 1, "resuming the same state does not enter it twice")
+	eq(count(world.log, "enter Travel"), 2, "what enter began with the old lease is dead")
 end)
 
 test("after a pause it asks the game where it stands", function()
@@ -327,6 +327,69 @@ test("a callback may stop the machine", function()
 		machine:start()
 		eq(world.run(0.25).phase, "off", hook)
 		eq(world.arb:holderOf("move"), nil, hook)
+	end
+end)
+
+-- Loses `move` to Defense for a moment and gets it back.
+local function interrupt(world, seconds)
+	for _ = 1, seconds / 0.125 do
+		world.arb:claim({ owner = "Defense", rung = Ladder.DEFENSE, need = { "move" }, reason = "Defending" })
+		world.run(0.125)
+	end
+	world.arb:release("Defense")
+end
+
+test("after a pause, enter runs again with the new lease and the time goes on", function()
+	local leases = {}
+	local world, machine = setup(function(def, world)
+		def.states.Travel.enter = function(_, _, lease)
+			table.insert(leases, lease)
+		end
+		def.states.Travel.step = function(_, _, _, lease)
+			eq(lease, leases[#leases], "step and enter get the same lease")
+			eq(world.arb:isValid(lease, "move"), true)
+		end
+	end)
+	machine:start()
+	world.run(30.125)
+	interrupt(world, 0.5)
+	eq(world.run(1.125).phase, "running")
+	eq(#leases, 2)
+	assert(leases[1] ~= leases[2])
+	eq(world.run(29.625).phase, "running")
+	eq(world.run(0.125).phase, "retrying", "the pause did not restart the timeout")
+	eq(count(world.log, "exit Travel:it took too long"), 1)
+end)
+
+test("a long frame that ends the lease counts as a pause: derive, then enter", function()
+	for _, frameStart in { true, false } do -- with and without arb:step() at the start of a frame
+		local derived = 0
+		local world, machine = setup(function(def)
+			def.derive = function(_, snapshot)
+				derived += 1
+				return if snapshot.distance < 10 then "Fight" else "Travel"
+			end
+		end)
+		local function frame(seconds)
+			world.now += seconds
+			if frameStart then
+				world.arb:step()
+			end
+			return machine:step(world.snap, seconds)
+		end
+		machine:start()
+		frame(0.125)
+		eq(derived, 1)
+		frame(0.375)
+		eq(derived, 2)
+		eq(count(world.log, "enter Travel"), 2)
+		eq(count(world.log, "lost all"), 1)
+		frame(0.125)
+		eq(derived, 2)
+		world.snap.distance = 5
+		eq(frame(0.375).state, "Fight")
+		eq(count(world.log, "enter Travel"), 2, "it does not enter a state the game has left")
+		eq(count(world.log, "enter Fight"), 1)
 	end
 end)
 

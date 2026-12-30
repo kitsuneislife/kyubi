@@ -3,8 +3,12 @@
 --
 -- Each step, in this order: claim what the state needs, enter it if new, `step`, ask
 -- `next`, then check the timeout and progress. If the claim is refused the machine is
--- paused: no callback runs and no timer counts. After a pause it asks `derive` where it
--- stands, so it never continues from an old position (ARB-11).
+-- paused: no `enter` or `step` runs and no timer counts. After a pause it asks `derive`
+-- where it stands, so it never continues from an old position (ARB-11).
+--
+-- A pause ends the lease, and with it everything a state began with that lease. So `enter`
+-- runs again in the same state whenever it goes on with another lease; its time goes on.
+-- Write `enter` so that it can run twice without an `exit` in between.
 --
 -- Callbacks that throw are not caught here: run `step` through the error log's `run`, and
 -- call `stop` when the log says the feature has stopped.
@@ -69,6 +73,8 @@ type MachineData = {
 	_phase: Phase,
 	_state: string,
 	_entered: boolean,
+	_ready: boolean, -- `enter` ran with `_readyLease`, and that lease was not lost since
+	_readyLease: Arbiter.Lease?,
 	_derive: boolean, -- ask `derive` before going on
 	_elapsed: number,
 	_wait: number, -- seconds left before a retry, or of being set aside
@@ -132,6 +138,8 @@ function Machine.new(def: Definition, arbiter: Arbiter.Arbiter, ctx: any): Machi
 		_phase = "off",
 		_state = def.initial,
 		_entered = false,
+		_ready = false,
+		_readyLease = nil,
 		_derive = true,
 		_elapsed = 0,
 		_wait = 0,
@@ -162,6 +170,8 @@ end
 function Machine._setState(self: Machine, name: string)
 	self._state = name
 	self._entered = false
+	self._ready = false
+	self._readyLease = nil
 	self._elapsed = 0
 	self._mark = nil
 	self._stalled = 0
@@ -235,6 +245,12 @@ function Machine._fail(self: Machine, why: string, snapshot: any): Status
 	return status
 end
 
+function Machine._lose(self: Machine)
+	self._lease = nil
+	self._ready = false
+	self._derive = true
+end
+
 -- Holds what the state needs. Returns the reason when it cannot.
 function Machine._acquire(self: Machine, name: string, snapshot: any): string?
 	local state = self._def.states[name]
@@ -255,8 +271,7 @@ function Machine._acquire(self: Machine, name: string, snapshot: any): string?
 		reason = self:_resolve(state.text, snapshot) or name,
 		onLost = function(lost)
 			if not lost.kept then
-				self._lease = nil
-				self._derive = true
+				self:_lose()
 			end
 			if self._def.onLost then
 				self._def.onLost(self._ctx, lost)
@@ -269,7 +284,7 @@ function Machine._acquire(self: Machine, name: string, snapshot: any): string?
 	end
 	-- A refused renewal leaves the old lease; a paused machine must hold nothing.
 	if self._lease then
-		self._lease = nil
+		self:_lose()
 		self._arbiter:release(self._def.name)
 	end
 	return if holder then holder.reason else "waiting"
@@ -347,8 +362,12 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 	end
 
 	local def, run = self._def, self._run
-	if self._derive then
+	self._arbiter:step() -- a lease that ran out in a long frame is a pause: derive first
+	if self._run ~= run then
+		return self._status
+	elseif self._derive then
 		local name = (if def.derive then def.derive(self._state, snapshot) else nil) or self._state
+		self._derive = false -- a loss during the claim below sets it again
 		if name ~= self._state then
 			local status = self:_goto(name, "the game moved on", snapshot)
 			if def.states[name] == nil or def.states[name].terminal or self._run ~= run then
@@ -364,19 +383,24 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 		return self:_pause(blocked)
 	end
 	self._phase = "running"
-	self._derive = false
 
-	local state = def.states[self._state]
-	if not self._entered then
-		if state.enter then
-			state.enter(self._ctx, snapshot, self._lease)
-		end
-		self._entered = self._run == run
-	else
+	local state, lease = def.states[self._state], self._lease
+	if self._entered then
 		self._elapsed += dt
 	end
-	if self._run == run and state.step then
-		state.step(self._ctx, snapshot, dt, self._lease)
+	if not self._ready or self._readyLease ~= lease then
+		if state.enter then
+			state.enter(self._ctx, snapshot, lease)
+		end
+		if self._run == run then
+			self._entered = true
+			self._ready = self._lease == lease
+			self._readyLease = lease
+		end
+	end
+	-- `enter` may have cost the lease by claiming something itself
+	if self._run == run and self._lease == lease and state.step then
+		state.step(self._ctx, snapshot, dt, lease)
 	end
 	if self._run ~= run then
 		return self._status
