@@ -22,6 +22,7 @@ return function(ctx)
 	-- ========================================================================
 	-- SHRINE AUTO-STATS & 1-CLICK SHRINE UNLOCKER (EC-071..EC-080)
 	-- ========================================================================
+	local SHRINE_ASIDE_SEC = 120 -- a shrine that could not be reached (FSM-3)
 	local SHRINE_TRIP_SEC = 35 -- then the next shrine gets its turn
 	local shrineRunActive = false
 	local STAT_CASCADE_ORDER = { "Strength", "Defense", "Agility", "Intelligence", "Barrier" }
@@ -104,10 +105,16 @@ return function(ctx)
 
 		-- Travel to exact Shrine.KneelOf position (EC-073)
 		if dist > AC_LIMITS.automation.shrineReach then
-			local _, text = Movement.farmTravel({
+			local travel, text = Movement.farmTravel({
 				kind = "point", key = "stat shrine", label = "a shrine to upgrade " .. targetStat, at = kneelPos,
 				reach = AC_LIMITS.automation.shrineReach, height = 2.5, lift = 22, speed = S.move.tweenSpeed,
 			})
+			if travel == "aside" or travel == "waiting" then
+				-- Other work goes on; the points can wait
+				farm.shrineBackoffTo = now + SHRINE_ASIDE_SEC
+				Movement.setFarmDriving(false)
+				return false
+			end
 			Automation.status = text
 			return true
 		end

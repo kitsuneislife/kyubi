@@ -401,6 +401,19 @@ test("low health: the safe pocket holds the character under the ground", functio
 	end
 	clean(s, "pocket")
 end)
+test("a shrine that cannot be reached does not stop the farm", function()
+	local s = booted()
+	local shrine = s.world.rig("Shrine", s.position() + Vector3.new(60, -400, 0), 100, { ShrineId = "harness" }, { "Shrine" })
+	s.world.tree.set(shrine, "Parent", s.world.workspace)
+	s.attribute("InvestmentPoints", 20)
+	s.toggle("FarmAutoStats", true)
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(60) -- the trip fails: below the lowest height the script flies to
+	local since = s.world.sched.now
+	s.advance(60)
+	assert(#s.called("Phone", "In", since) > 0, "never went on call: " .. s.status())
+	clean(s, "shrine")
+end)
 
 -- Settings ----------------------------------------------------------------------------------------------
 test("a new run restores settings, and starts nothing", function()
