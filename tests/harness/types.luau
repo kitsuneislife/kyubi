@@ -455,6 +455,7 @@ enum("CameraType", { "Fixed", "Custom", "Scriptable" })
 enum("PathStatus", { "Success", "NoPath" })
 enum("HumanoidStateType", { "Running", "Jumping", "Dead", "GettingUp", "Freefall", "Physics" })
 enum("AnimationPriority", { "Idle", "Movement", "Action", "Action2", "Action3", "Action4", "Core" })
+enum("TeleportResult", { "Success", "Failure", "GameNotFound", "GameEnded", "GameFull", "Unauthorized", "Flooded", "IsTeleporting" })
 enum("TeleportState", { "RequestedFromServer", "Started", "WaitingForServer", "Failed", "InProgress" })
 Types.Enum = library("Enum", enums)
 

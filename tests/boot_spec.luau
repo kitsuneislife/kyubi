@@ -401,6 +401,65 @@ do
 	end)
 end
 
+-- Teleports that fail -------------------------------------------------------------------------------------
+local function teleportFails(s)
+	s.tree.fire(s.world.services.TeleportService, "TeleportInitFailed", s.world.player, Scenario.Enum.TeleportResult.GameFull, "The server is full", 1, nil)
+end
+test("a failed teleport is disarmed and the player is told", function()
+	local store = Scenario.newStore()
+	store.genv.KyubiHubReloadUrl = "https://example.invalid/kyubi"
+	store.genv.clear_teleport_queue = function()
+		table.clear(store.queued)
+	end
+	local s = booted({ store = store })
+	local function start()
+		s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	end
+	start()
+	assert(#store.queued == 1, "the reload was not queued")
+	teleportFails(s)
+	assert(#store.queued == 0, "still armed")
+	assert(told(s, "Could not change server: The server is full") == 1, "the player was not told")
+	start()
+	assert(#store.queued == 1, "the next teleport was not armed")
+	clean(s, "failed teleport")
+end)
+test("a failed teleport keeps what others queued", function()
+	local store = Scenario.newStore()
+	store.genv.KyubiLoaded = { job = "harness-job" } -- the loader queued itself
+	store.genv.clear_teleport_queue = function()
+		table.clear(store.queued)
+	end
+	table.insert(store.queued, "loader")
+	local s = booted({ store = store })
+	s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	teleportFails(s)
+	assert(#store.queued == 1)
+end)
+for _, how in { "refused", "silent" } do
+	test("a server switch that fails can be asked for again: " .. how, function()
+		local s = booted()
+		local ctx = s.ctx()
+		local function switches()
+			return #s.called("TeleportService", nil)
+		end
+		ctx.lastServerSwitchAt = 1
+		assert(ctx.scene.Guards.serverHop())
+		s.advance(1)
+		assert(switches() == 1)
+		if how == "refused" then
+			teleportFails(s)
+			s.advance(7)
+		else
+			s.advance(33)
+		end
+		assert(switches() == 1, "it tried again by itself")
+		assert(ctx.lastServerSwitchAt == 0, "the next teleport would count as this switch")
+		assert(not ctx.scene.Guards.hopping, "the switch stays blocked")
+		clean(s, how)
+	end)
+end
+
 -- Situations --------------------------------------------------------------------------------------------
 test("raid: goes to the ring, starts, fights, votes to skip", function()
 	local s = booted()

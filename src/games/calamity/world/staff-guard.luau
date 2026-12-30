@@ -16,6 +16,21 @@ return function(ctx)
 	-- ========================================================================
 	-- 1. SERVER HOPPER & MODERATOR PROTECTION
 	-- ========================================================================
+	-- A switch that failed must not leave Guards.hopping set: it blocks every later one, also from the
+	-- button. Nothing is asked again here. The reason is shown by src/core/reload.luau.
+	local SWITCH_LIMIT = 25 -- seconds (design)
+	local failures = 0
+	local function switchFailed()
+		failures += 1
+		ctx.lastServerSwitchAt = 0
+		task.delay(6, function()
+			Guards.hopping = false
+		end)
+	end
+	regConn(TeleportService.TeleportInitFailed:Connect(function(player)
+		if player == LocalPlayer and Guards.hopping then switchFailed() end
+	end))
+
 	function Guards.serverHop()
 		if Guards.hopping then return false end
 		Guards.hopping = true
@@ -46,7 +61,16 @@ return function(ctx)
 				local ok = pcall(function()
 					TeleportService:TeleportToPlaceInstance(game.PlaceId, targetJob, LocalPlayer)
 				end)
-				if ok then return end
+				if ok then
+					local before = failures
+					for _ = 1, SWITCH_LIMIT do
+						task.wait(1)
+						if not isAliveEpoch() or failures ~= before then return end
+					end
+					ctx.notify("Server Hop", ("Could not change server: no answer in %d s."):format(SWITCH_LIMIT), 6)
+					switchFailed()
+					return
+				end
 			end
 			pcall(function()
 				TeleportService:Teleport(game.PlaceId, LocalPlayer)
