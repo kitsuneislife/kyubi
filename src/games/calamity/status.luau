@@ -9,6 +9,7 @@ return function(ctx)
 	local store = ctx.store
 	local byId = Settings.schema.byId
 	local paused = false
+	local ranGoal = nil -- what the last run was for: how it ended says nothing about another goal
 
 	local names, goals = {}, {}
 	for _, option in ipairs(byId.FarmQueue.options) do names[option.key] = option.label end
@@ -49,8 +50,8 @@ return function(ctx)
 		local points = tonumber(ctx.LocalPlayer:GetAttribute("InvestmentPoints")) or 0
 		if points < 1 or store:get("FarmAutoStats") or held.FarmAutoStats then return {} end
 		return { {
-			text = ("%d stat points to spend"):format(points),
-			why = "Spend stat points puts them where the Stat points page says.",
+			text = ("%d stat point%s to spend"):format(points, points == 1 and "" or "s"),
+			why = "Spend stat points puts them where the Stat points page says, while a goal runs.",
 			action = { id = "spend-stats", label = "Turn on" },
 		} }
 	end
@@ -65,19 +66,20 @@ return function(ctx)
 		local status = ctx.goals:status()
 		local running = ctx.goals:running()
 		local goal = store:get("FarmGoal")
-		if running or goal == "off" then paused = false end
+		if running then ranGoal = goal end
+		if ranGoal ~= goal then paused = false end
 		local reroll = ctx.RerollFarm.report()
 		local held = reroll and reroll.held or {}
 		local order = plan(reroll)
 		-- an empty order goes nowhere until the player changes it; between two lives Reroll's is empty too
-		local needs = reroll and reroll.needs or (goal == "custom" and #order == 0 and status.text) or nil
+		local needs = reroll and reroll.needs or (running and goal == "custom" and #order == 0 and status.text) or nil
 		local mover = ctx.arbiter:holderOf("move")
 		return {
 			goal = goal ~= "off" and (goals[goal] or goal) or nil,
 			running = running,
 			paused = paused,
 			state = status.state,
-			text = status.text,
+			text = ranGoal == goal and status.text or "",
 			note = status.note,
 			activity = status.activity,
 			names = names,
@@ -104,7 +106,7 @@ return function(ctx)
 			paused = true
 		elseif id == "goal-changed" then
 			if ctx.goals:running() then ctx.goals:stop("The goal was changed") end
-			paused = false
+			paused, ranGoal = false, nil
 		elseif id == "spend-stats" then
 			store:set("FarmAutoStats", true)
 		else

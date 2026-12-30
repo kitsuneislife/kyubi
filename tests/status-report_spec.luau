@@ -90,9 +90,10 @@ test("a report says what, why and what follows", function()
 	local raw = Report.build(input({ note = "Raids: no key" }))
 	eq(raw.headline, "Fighting Jogo")
 	eq(raw.why, "Boss farm. Raids: no key")
-	eq(raw.nextUp, "Next in line: Raids.")
+	eq(raw.nextUp, "Raids.") -- the window writes "Next: " before it
 	eq(raw.activities.boss.running, true)
 	eq(Report.build(input({ activity = "raid" })).nextUp, nil)
+	eq(Report.build(input({ state = "finishing" })).why, "Boss farm. This is finished first.")
 	eq(Report.build(input({ running = false, text = "Finished: level 60 reached" })).why, "Finished: level 60 reached.")
 end)
 

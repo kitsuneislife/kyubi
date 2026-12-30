@@ -60,7 +60,7 @@ local function build(input: Input): Raw
 			state = "ready",
 			headline = input.goal,
 			why = ended,
-			nextUp = "Press Start when the settings look right.",
+			nextUp = "press Start when the settings look right.",
 		}
 	elseif input.hold or input.manual then
 		return {
@@ -79,18 +79,19 @@ local function build(input: Input): Raw
 		return { state = "waiting", headline = input.text, why = input.note }
 	end
 	local nextUp = nil
+	local note = input.note
 	if input.state == "finishing" then
-		nextUp = "This is finished first."
+		note = "This is finished first."
 	else
 		local place = table.find(input.plan, id)
 		local after = if place then input.plan[place + 1] else nil
-		nextUp = if after then "Next in line: " .. (input.names[after] or after) .. "." else nil
+		nextUp = if after then (input.names[after] or after) .. "." else nil
 	end
 	local name = input.names[id] or id
 	return {
 		state = "working",
 		headline = input.text,
-		why = if input.note ~= "" then `{name}. {input.note}` else name,
+		why = if note ~= "" then `{name}. {note}` else name,
 		nextUp = nextUp,
 		activities = { [id] = { text = input.text, running = true } },
 	}
