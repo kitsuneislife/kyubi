@@ -1,19 +1,26 @@
 --!strict
 -- The rules every setting obeys (standards SET-1 to SET-5, SET-9). A game lists its entries
 -- once; this module checks the list, validates values and says whether a row has any effect.
--- It holds no values: see settings-store.
+-- It holds no values: see settings-store. An entry may only refer to entries declared before
+-- it in `shownFor` and `atLeast`, so neither can go in a circle.
 
 export type Option = {
 	key: string, -- what is saved; never changes
 	label: string, -- what the player reads
 	was: { string }?, -- labels older versions saved instead of the key
+	about: string?, -- a sentence about this option
+	risk: string?, -- as in Entry, for this option only
 }
 
 export type Conflict = {
 	id: string,
 	winner: string, -- this entry's id or the other's
 	text: string, -- shown on the row that loses
+	rule: string?, -- the standards row it applies, such as "CFL-10"
 }
+
+-- True when the choice `id` has one of these keys, or the set `id` holds one of them.
+export type Condition = { id: string, is: { string } }
 
 export type Entry = {
 	id: string,
@@ -27,7 +34,15 @@ export type Entry = {
 	unit: string?,
 	options: { Option }?, -- choice, set, order
 	needs: { string }?, -- toggles that must be on
-	conflicts: { Conflict }?,
+	conflicts: { Conflict }?, -- between toggles, or choices that have an "off" option
+	page: string?, -- where the UI shows it
+	section: string?,
+	key: string?, -- toggle: the `key` setting that flips it
+	-- choice, set: the game adds options at run time. Saved keys that are not in the list
+	-- are kept, because the list may be late or a patch may bring the option back.
+	dynamic: boolean?,
+	shownFor: { Condition }?, -- shown, and used, while at least one is true; nil: always
+	atLeast: { id: string, plus: number }?, -- number: never less than that number plus this
 	risk: string?,
 	hook: string?, -- the game hook it depends on (LIF-6)
 }
@@ -41,12 +56,14 @@ export type Schema = {
 export type RowStatus = {
 	enabled: boolean, -- false: the row is disabled, `text` says why
 	effective: boolean, -- it does something right now
+	shown: boolean, -- false: not part of what the player chose, leave the row out
 	text: string?,
 }
 
 type Get = (id: string) -> any
 
 local NO_KEY = "None" -- a `key` setting without a key
+local OFF = "off" -- the option of a choice that means "do nothing"
 
 local SettingsSchema = {}
 
@@ -57,6 +74,11 @@ local function optionByKey(entry: Entry, key: any): Option?
 		end
 	end
 	return nil
+end
+
+-- A key this entry may hold.
+local function accepts(entry: Entry, key: any): boolean
+	return optionByKey(entry, key) ~= nil or (entry.dynamic == true and type(key) == "string" and key ~= "")
 end
 
 local function validateNumber(entry: Entry, raw: any): (any, string?)
@@ -88,9 +110,8 @@ local function validateSet(entry: Entry, raw: any): (any, string?)
 		elseif member == true then
 			name = key
 		end
-		local option = optionByKey(entry, name)
-		if option then
-			value[option.key] = true
+		if accepts(entry, name) then
+			value[name] = true
 		elseif name ~= nil then
 			problem = "had an unknown choice"
 		end
@@ -128,7 +149,7 @@ function SettingsSchema.validate(entry: Entry, raw: any): (any, string?)
 	elseif entry.type == "number" then
 		return validateNumber(entry, raw)
 	elseif entry.type == "choice" then
-		if not optionByKey(entry, raw) then
+		if not accepts(entry, raw) then
 			return entry.default, "unknown choice"
 		end
 		return raw, nil
@@ -144,7 +165,7 @@ function SettingsSchema.validate(entry: Entry, raw: any): (any, string?)
 	return raw, nil
 end
 
--- The form that goes into the file: sets become lists in the declared order.
+-- The form that goes into the file: sets become lists in the declared order, then by name.
 function SettingsSchema.toStored(entry: Entry, value: any): any
 	if entry.type ~= "set" then
 		return value
@@ -155,7 +176,14 @@ function SettingsSchema.toStored(entry: Entry, value: any): any
 			table.insert(list, option.key)
 		end
 	end
-	return list
+	local others: { string } = {}
+	for key in value do
+		if not optionByKey(entry, key) then
+			table.insert(others, key)
+		end
+	end
+	table.sort(others)
+	return table.move(others, 1, #others, #list + 1, list)
 end
 
 function SettingsSchema.equals(entry: Entry, a: any, b: any): boolean
@@ -167,8 +195,8 @@ function SettingsSchema.equals(entry: Entry, a: any, b: any): boolean
 end
 
 local function checkOptions(entry: Entry, fail: (string) -> ())
-	local options = entry.options
-	if not options or #options == 0 then
+	local options = entry.options or {}
+	if #options == 0 and not (entry.dynamic and entry.type == "set") then
 		return fail("has no options")
 	end
 	local seen: { [string]: boolean } = {}
@@ -207,6 +235,11 @@ local function checkEntry(entry: Entry)
 	elseif entry.type ~= "toggle" and entry.type ~= "key" then
 		fail("has an unknown type: " .. tostring(entry.type))
 	end
+	if entry.dynamic and entry.type ~= "choice" and entry.type ~= "set" then
+		fail("cannot be dynamic")
+	elseif entry.type == "choice" and not optionByKey(entry, entry.default) then
+		fail("has a default that is not in its options")
+	end
 	if (entry.type == "set" or entry.type == "order") and type(entry.default) ~= "table" then
 		fail("needs a list as default")
 	end
@@ -232,6 +265,46 @@ local function checkNeeds(byId: { [string]: Entry }, entry: Entry, path: { strin
 	table.remove(path)
 end
 
+-- `byId` holds only the entries before this one.
+local function checkReferences(byId: { [string]: Entry }, entry: Entry)
+	for _, condition in entry.shownFor or {} do
+		local source = byId[condition.id]
+		if not source or (source.type ~= "choice" and source.type ~= "set") then
+			error(`setting {entry.id} is shown for {condition.id}, which is no earlier choice or set`, 3)
+		end
+		for _, key in condition.is do
+			if not optionByKey(source, key) then
+				error(`setting {entry.id} is shown for {condition.id} = {key}, which does not exist`, 3)
+			end
+		end
+	end
+	local rule = entry.atLeast
+	if not rule then
+		return
+	end
+	local base = byId[rule.id]
+	if not base or base.type ~= "number" or entry.type ~= "number" then
+		error(`setting {entry.id} follows {rule.id}, which is no earlier number`, 3)
+	end
+	-- either one can then move the other without leaving its range or its steps
+	local room = (entry.min :: number) - rule.plus - (base.min :: number)
+	local step = entry.step :: number
+	if
+		step ~= base.step
+		or room < 0
+		or room % step ~= 0
+		or (base.max :: number) + rule.plus > (entry.max :: number)
+		or entry.default < base.default + rule.plus
+	then
+		error(`settings {entry.id} and {rule.id} have ranges that do not fit together`, 3)
+	end
+end
+
+-- Whether it can take part in a conflict: it must be able to be off.
+local function canBeOff(entry: Entry): boolean
+	return entry.type == "toggle" or (entry.type == "choice" and optionByKey(entry, OFF) ~= nil)
+end
+
 -- Checks the list and prepares it. Throws on any mistake, so a bad schema never ships.
 function SettingsSchema.new(entries: { Entry }): Schema
 	local byId: { [string]: Entry } = {}
@@ -241,15 +314,19 @@ function SettingsSchema.new(entries: { Entry }): Schema
 		if byId[entry.id] then
 			error("setting declared twice: " .. entry.id, 2)
 		end
+		checkReferences(byId, entry)
 		byId[entry.id] = entry
 		losesTo[entry.id] = {}
 	end
 	for _, entry in entries do
 		checkNeeds(byId, entry, {})
+		if entry.key and (entry.type ~= "toggle" or not byId[entry.key] or byId[entry.key].type ~= "key") then
+			error(`setting {entry.id} must be a toggle and {entry.key} a key`, 2)
+		end
 		for _, conflict in entry.conflicts or {} do
 			local other = byId[conflict.id]
-			if not other or other == entry or other.type ~= "toggle" or entry.type ~= "toggle" then
-				error(`setting {entry.id} conflicts with {conflict.id}: both must be toggles`, 2)
+			if not other or other == entry or not canBeOff(other) or not canBeOff(entry) then
+				error(`setting {entry.id} conflicts with {conflict.id}: both must be able to be off`, 2)
 			elseif conflict.winner ~= entry.id and conflict.winner ~= conflict.id then
 				error(`setting {entry.id}: the winner must be one of the two`, 2)
 			elseif type(conflict.text) ~= "string" or conflict.text == "" then
@@ -260,6 +337,62 @@ function SettingsSchema.new(entries: { Entry }): Schema
 		end
 	end
 	return { entries = entries, byId = byId, losesTo = losesTo }
+end
+
+-- Whether what the player chose elsewhere makes this entry matter. A condition on an entry
+-- that is itself left out does not count.
+local function isShown(schema: Schema, entry: Entry, get: Get): boolean
+	if not entry.shownFor then
+		return true
+	end
+	for _, condition in entry.shownFor do
+		local source = schema.byId[condition.id]
+		local value = get(source.id)
+		for _, key in condition.is do
+			local holds = if source.type == "set" then value[key] == true else value == key
+			if holds and isShown(schema, source, get) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isOn(entry: Entry, value: any): boolean
+	if entry.type == "toggle" then
+		return value == true
+	end
+	return not canBeOff(entry) or value ~= OFF
+end
+
+-- Keeps every `atLeast` true when `id` becomes `value`: the changed setting stays as the
+-- player put it and the others move. Without an id it repairs loaded values. Returns the
+-- new values by id, `id` included.
+function SettingsSchema.settle(schema: Schema, get: Get, id: string?, value: any): { [string]: any }
+	local changed: { [string]: any } = {}
+	local function read(key: string): any
+		local new = changed[key]
+		return if new == nil then get(key) else new
+	end
+	if id then
+		changed[id] = value
+		local entry = schema.byId[id]
+		while entry.atLeast do
+			local rule = entry.atLeast
+			local limit = read(entry.id) - rule.plus
+			if read(rule.id) > limit then
+				changed[rule.id] = limit
+			end
+			entry = schema.byId[rule.id]
+		end
+	end
+	for _, entry in schema.entries do
+		local rule = entry.atLeast
+		if rule and read(entry.id) < read(rule.id) + rule.plus then
+			changed[entry.id] = read(rule.id) + rule.plus
+		end
+	end
+	return changed
 end
 
 -- The text to show when something the entry depends on is off or missing.
@@ -287,19 +420,25 @@ function SettingsSchema.status(schema: Schema, id: string, get: Get, missing: { 
 		error("unknown setting: " .. tostring(id), 2)
 	end
 	local hooks = missing or {}
+	local shown = isShown(schema, entry, get)
 	local blocked = blockedText(schema, entry, get, hooks)
 	if blocked then
-		return { enabled = false, effective = false, text = blocked }
+		return { enabled = false, effective = false, shown = shown, text = blocked }
 	end
-	local on = entry.type ~= "toggle" or get(id) == true
+	local on = shown and isOn(entry, get(id))
 	if on then
 		for _, rival in schema.losesTo[id] do
-			if get(rival.id) == true and not blockedText(schema, schema.byId[rival.id], get, hooks) then
-				return { enabled = true, effective = false, text = rival.text }
+			local other = schema.byId[rival.id]
+			if
+				isOn(other, get(rival.id))
+				and isShown(schema, other, get)
+				and not blockedText(schema, other, get, hooks)
+			then
+				return { enabled = true, effective = false, shown = shown, text = rival.text }
 			end
 		end
 	end
-	return { enabled = true, effective = on, text = nil }
+	return { enabled = true, effective = on, shown = shown, text = nil }
 end
 
 -- Migration 0 to 1. Version 0 is the flat file of the old hub: id to value, with choices
@@ -337,5 +476,6 @@ function SettingsSchema.migrateLabels(schema: Schema): (values: { [string]: any 
 end
 
 SettingsSchema.NO_KEY = NO_KEY
+SettingsSchema.OFF = OFF
 
 return SettingsSchema
