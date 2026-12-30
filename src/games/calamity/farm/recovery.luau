@@ -78,6 +78,20 @@ return function(ctx)
 	-- except on the last life
 	local gaveUpWith = nil
 	local HEALTH_CHANGED = 10 -- percent
+	-- Each respawn brings full health, so fighting on could go on from death to death for ever
+	local MAX_DEATHS = 3
+	local deaths = 0 -- in a row while fighting on, with no recovery that worked in between
+	ctx.regConn(ctx.LocalPlayer.CharacterAdded:Connect(function()
+		if not gaveUpWith then return end
+		gaveUpWith = nil
+		if not farm.isFarmRunning() then return end
+		deaths = deaths + 1
+		if deaths >= MAX_DEATHS then
+			deaths = 0
+			ctx.goals:finish(`Stopped: died {MAX_DEATHS} times in a row with nothing to heal with`)
+			ctx.notify("Farm Stopped", "You keep dying and nothing heals you. Get bandages, then press Start.", 8)
+		end
+	end))
 	local function bandages(profile)
 		return profile.items and profile.items.Bandage or 0
 	end
@@ -105,6 +119,7 @@ return function(ctx)
 		}, dt)
 		if status then Automation.status = status.text end
 		if result == "fine" then
+			if status and status.state == "Returning" then deaths = 0 end
 			anchor = nil
 			return false
 		elseif result == "gaveUp" then
