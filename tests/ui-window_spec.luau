@@ -194,6 +194,46 @@ test("a set stays open, and All and None work", function()
 	eq(chosen(), #s.store:optionsFor("FarmBossTargets"))
 end)
 
+test("an open list follows its options and keeps what was typed", function()
+	local s = open({})
+	local function offer(count: number)
+		local options = {}
+		for i = 1, count do
+			options[i] = { key = "boss" .. i, label = "Boss number " .. i }
+		end
+		s.store:setLiveOptions("FarmBossTargets", options)
+		s.win:status({ state = "working", headline = "x", why = tostring(count) })
+		s.settle()
+	end
+	offer(11)
+	s.win.ctx.openList(s.named("Goal"), { id = "FarmBossTargets" })
+	s.settle()
+	local find
+	s.each(s.named("List"), function(inst)
+		find = if inst:IsA("TextBox") then inst else find
+	end)
+	s.tree.set(find, "Text", "number 1")
+	s.settle()
+	assert(not s.says("Boss number 12", s.named("List")))
+	offer(12)
+	assert(s.says("Boss number 12", s.named("List")), "the new boss is not in the open list")
+	assert(not s.says("Boss number 2", s.named("List")), "the search was lost")
+	local list = s.named("List")
+	offer(12)
+	eq(s.named("List"), list, "built again for nothing")
+end)
+
+test("why a run ended stays on screen until another goal is chosen", function()
+	local s = open({})
+	s.goal("raid")
+	local label = s.win.ctx:goal().label
+	s.win:status({ state = "ready", headline = label, why = "Finished: level 60 reached." })
+	s.settle()
+	assert(s.says("Finished: level 60 reached."), "the reason is not shown")
+	s.goal("boss")
+	assert(not s.says("Finished: level 60 reached."), "the reason of another goal")
+end)
+
 test("the order moves one place at a time", function()
 	local s = open({})
 	local first, second = s.store:get("FarmQueue")[1], s.store:get("FarmQueue")[2]
@@ -363,6 +403,7 @@ end
 local function isText(s)
 	eq(s.named("Logo"), nil, "logo")
 	assert(s.says("kyubi", s.named("Page")), "no name")
+	assert(s.says("kyubi", s.named("Title")), "no name in the title bar")
 	s.win:shrink()
 	s.settle()
 	eq(s.named("Logo"), nil, "small logo")
@@ -407,14 +448,18 @@ test("logo: the window is there while the download never ends", function()
 end)
 test("logo: shown at 32 or more, and downloaded once", function()
 	local s, asked = withLogo(png)
-	local function check()
-		local size = s.tree.get(s.named("Logo"), "AbsoluteSize")
-		assert(size.X >= 32 and size.Y >= 32, tostring(size))
+	local function check(where: string)
+		local logo = s.named("Logo", s.named(where))
+		assert(logo, "no logo on " .. where)
+		local size = s.tree.get(logo, "AbsoluteSize")
+		assert(size.X >= 32 and size.X == size.Y, where .. " " .. tostring(size))
 	end
-	check()
+	check("Title")
+	eq(s.says("kyubi", s.named("Title")), nil, "the name beside its picture")
+	check("Page")
 	s.win:shrink()
 	s.settle()
-	check()
+	check("Mini")
 	eq(asked.count, 1, "downloads")
 	local _, again = withLogo(png, function(world)
 		for path, text in s.world.store.files do

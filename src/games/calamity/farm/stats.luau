@@ -32,9 +32,6 @@ return function(ctx)
 		if pts <= 0 then return nil, 0 end
 
 		local globalCap = tonumber(LocalPlayer:GetAttribute("StatCap")) or 100
-		if farm.cappedAtStatCap == globalCap then
-			return nil, 0
-		end
 		local noCe = (LocalPlayer:GetAttribute("Energy") == "none")
 
 		-- Intelligence adds 0.4% EXP per point (Stats.ExpGain), so the reroll farm fills it first
@@ -49,6 +46,8 @@ return function(ctx)
 			if not (noCe and statName == "Barrier") then
 				local curVal = tonumber(LocalPlayer:GetAttribute(statName)) or 0
 				local thisCap = tonumber(LocalPlayer:GetAttribute(statName .. "Cap")) or globalCap
+				local limit = tonumber(ctx.setting("FarmStatMax_" .. statName)) or 300
+				if limit < 300 then thisCap = math.min(thisCap, limit) end -- 300 means no stop
 				if thisCap > 0 and curVal < thisCap then
 					local room = thisCap - curVal
 					local chunk = (pts >= 10 and room >= 10) and 10 or 1
@@ -57,9 +56,9 @@ return function(ctx)
 			end
 		end
 
-		farm.cappedAtStatCap = globalCap
 		return nil, 0
 	end
+	farm.pickSpendableStat = pickSpendableStat
 
 	local function findNearestShrine(myPos)
 		local bestModel, bestKneelPos, bestDist = nil, nil, math.huge

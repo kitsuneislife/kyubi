@@ -1,5 +1,6 @@
 --!strict
 -- The list a select opens: one choice closes it, a set stays open. One list at a time.
+local UserInputService = game:GetService("UserInputService")
 local Make = require("./make")
 
 local MAX_HEIGHT = 300
@@ -17,6 +18,15 @@ Popover.__index = Popover
 
 function Popover.new(ctx: any, frame: any): any
 	return setmetatable({ ctx = ctx, frame = frame, life = nil :: any }, Popover)
+end
+
+-- The same text for the same options
+local function mark(options: { any }): string
+	local parts = {}
+	for i, option in options do
+		parts[i] = table.concat({ option.key, option.label, option.about or "", option.risk or "", tostring(option.available) }, "\0")
+	end
+	return table.concat(parts, "\n")
 end
 
 function Popover.close(self: any): boolean
@@ -80,6 +90,7 @@ function Popover.open(self: any, anchor: any, list: List)
 	local options = ctx:options(list.id)
 	local life = ctx.scope:child("list")
 	self.life = life
+	self.shown = { anchor = anchor, list = list, mark = mark(options) }
 	local card, room = buildCard(self, life, anchor, list, #options)
 
 	local function choose(key: string)
@@ -128,6 +139,7 @@ function Popover.open(self: any, anchor: any, list: List)
 		ScrollBarImageColor3 = Make.color("group"),
 		Parent = card,
 	})
+	self.shown.find, self.shown.scroll = find, scroll
 	local layout = Make.list(scroll, 0)
 	local function fit()
 		local tall = room - foot - (if find then ctx.size.control + 4 else 0)
@@ -228,6 +240,29 @@ function Popover.open(self: any, anchor: any, list: List)
 	life:add(ctx.store:onChanged(list.id, show))
 	show()
 	fit()
+end
+
+-- Shows the options as they are now, where the player was in the list.
+function Popover.refresh(self: any)
+	local shown = self.life and self.shown
+	if not shown or mark(self.ctx:options(shown.list.id)) == shown.mark then
+		return
+	elseif not shown.anchor:IsDescendantOf(self.frame) then
+		self:close()
+		return
+	end
+	local text = if shown.find then shown.find.Text else ""
+	local typing = shown.find and UserInputService:GetFocusedTextBox() == shown.find
+	local at = shown.scroll.CanvasPosition
+	self:open(shown.anchor, shown.list)
+	local find = self.shown.find
+	if find then
+		find.Text = text
+		if typing then
+			find:CaptureFocus()
+		end
+	end
+	self.shown.scroll.CanvasPosition = at
 end
 
 return Popover

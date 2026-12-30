@@ -159,7 +159,8 @@ function Context.view(self: any): Status.Status
 	return Status.fill({
 		state = "ready",
 		headline = goal.label,
-		why = goal.about,
+		-- why the last run of this goal ended, if one did
+		why = if status.state == "ready" and status.headline == goal.label and status.why ~= "" then status.why else goal.about,
 		nextUp = "press Start when the settings look right.",
 		steps = status.steps,
 		held = status.held,

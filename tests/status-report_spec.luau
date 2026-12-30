@@ -59,6 +59,19 @@ test("the player is called only when nothing else can run", function()
 	eq(Report.build(input({ needs = "Curse 60", running = false })).state, "ready")
 end)
 
+test("what only the player can solve is a step while something else runs", function()
+	local given = input({ needs = "Needs a vouch", steps = { { text = "3 stat points to spend" } } })
+	local steps = Report.build(given).steps
+	eq(steps[1].text, "Needs a vouch")
+	eq(steps[2].text, "3 stat points to spend")
+	eq(#given.steps, 1, "the input is left alone")
+	given.state, given.text = "waiting", "Waiting: Jogo is back in 2:00"
+	local raw = Report.build(given)
+	eq(raw.state, "attention")
+	eq(raw.why, "Waiting: Jogo is back in 2:00")
+	eq(#raw.steps, 1, "said twice")
+end)
+
 test("progress, counts, steps and held settings reach the panel, and a change in them is told", function()
 	local given, told = input({ session = { { label = "Jobs done", text = "1" } } }), 0
 	local reporter = Report.new(function()
@@ -90,9 +103,10 @@ test("a report says what, why and what follows", function()
 	local raw = Report.build(input({ note = "Raids: no key" }))
 	eq(raw.headline, "Fighting Jogo")
 	eq(raw.why, "Boss farm. Raids: no key")
-	eq(raw.nextUp, "Next in line: Raids.")
+	eq(raw.nextUp, "Raids.") -- the window writes "Next: " before it
 	eq(raw.activities.boss.running, true)
 	eq(Report.build(input({ activity = "raid" })).nextUp, nil)
+	eq(Report.build(input({ state = "finishing" })).why, "Boss farm. This is finished first.")
 	eq(Report.build(input({ running = false, text = "Finished: level 60 reached" })).why, "Finished: level 60 reached.")
 end)
 

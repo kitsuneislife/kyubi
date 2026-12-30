@@ -222,6 +222,7 @@ function Window._refresh(self: any)
 			self.showStatus()
 			self.sidebar:refresh()
 			self.page:refresh()
+			self.list:refresh()
 		elseif self.state == "mini" then
 			self.showMini()
 		end

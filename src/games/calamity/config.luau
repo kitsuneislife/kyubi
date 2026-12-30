@@ -9,7 +9,6 @@ return function(ctx)
 	-- ============================================================================
 	-- SHARED CLIENT CONTEXT & CONFIGURATION TABLE
 	-- ============================================================================
-	ctx.Version = "3.9"
 	ctx.UniverseVerified = UNIVERSE_VERIFIED
 	ctx.BuildVerified = BUILD_VERIFIED
 	ctx.PlaceRole = PLACE_ENTRY and PLACE_ENTRY.role or "unknown"
@@ -23,7 +22,6 @@ return function(ctx)
 	ctx.Cleanups = {}
 
 	local S = {
-		version = ctx.Version,
 		parry = {
 			enabled           = false,
 			mode              = "Smart (Parry+Dodge)", -- "Smart (Parry+Dodge)" | "Parry Only" | "Dodge Only"
@@ -149,7 +147,6 @@ return function(ctx)
 			fpsCap    = 0,
 		},
 		ui = {
-			hideName   = false,
 			autoReexec = false,
 		},
 	}
