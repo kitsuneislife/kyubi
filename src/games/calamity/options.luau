@@ -437,6 +437,7 @@ return function(ctx)
 					end,
 				})
 				ctx.Toggles.InstaKillEnabled = tgInsta
+				gbInsta:AddLabel("The server can notice this. Your account may be punished.", true)
 				tgInsta:AddKeyPicker("InstaKillKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Insta Kill" })
 
 				gbInsta:AddSlider("InstaKillThreshold", {
@@ -1034,6 +1035,7 @@ return function(ctx)
 					Tooltip  = "Teleport jumps straight there. Fly is slower. Farms use this too.",
 					Callback = function(v) S.move.travelMode = v end,
 				})
+				gbTravel:AddLabel("Teleport: the server can notice this. Your account may be punished.", true)
 
 				gbTravel:AddSlider("MoveTravelSpeed", {
 					Text     = "Travel Speed",
