@@ -1,5 +1,6 @@
 -- Listens to the game for kills, rewards and phone calls.
 return function(ctx)
+	local BossInvite = require("./boss-invite")
 	local farm = ctx.farm
 	local Workspace = game:GetService("Workspace")
 	local LocalPlayer = ctx.LocalPlayer
@@ -46,7 +47,11 @@ return function(ctx)
 			end
 		end))
 
-		-- Auto-confirm BossRoom invites & cutscenes (EC-087, EC-088)
+		-- Auto-confirm the chosen boss's room invite & cutscenes (EC-087, EC-088)
+		local function wantsBossRoom()
+			local busy = farm.RaidHelper.isActive() or farm.isInActiveMission() or farm.getActivePickupCar() ~= nil
+			return BossInvite.accepts(farm.atChosenBossAt, os.clock(), busy)
+		end
 		local bossRoomRem = getRemote("BossRoom", "RemoteEvent")
 		if bossRoomRem then
 			regConn(bossRoomRem.OnClientEvent:Connect(function(opts)
@@ -54,7 +59,7 @@ return function(ctx)
 				if not isFarmRunning() then return end
 				if opts.K == "Ask" and opts.Id ~= nil then
 					task.delay(0.45, function()
-						if isAliveEpoch() and isFarmRunning() and not ctx.StaffPaused then
+						if isAliveEpoch() and isFarmRunning() and not ctx.StaffPaused and wantsBossRoom() then
 							pcall(function()
 								bossRoomRem:FireServer({ K = "Answer", Id = opts.Id, Yes = true })
 							end)

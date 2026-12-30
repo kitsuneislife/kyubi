@@ -3,6 +3,7 @@
 return function(ctx)
 	local hub = ctx.hub
 	local RunService = game:GetService("RunService")
+	local BossNames = require("./farm/boss-names")
 	local warn = hub.warn
 	local print = hub.print
 	local LocalPlayer = ctx.LocalPlayer
@@ -239,7 +240,7 @@ return function(ctx)
 				return opt
 			end
 
-			-- Multi-select helper binding directly to a boolean key map (e.g. S.farm.activities / S.farm.skills)
+			-- Multi-select helper binding directly to a boolean key map (e.g. S.farm.skills)
 			local function bindBooleanMap(box, id, text, targetMap, orderedValues, tooltip)
 				local defaults = {}
 				for _, label in ipairs(orderedValues) do
@@ -436,6 +437,7 @@ return function(ctx)
 					end,
 				})
 				ctx.Toggles.InstaKillEnabled = tgInsta
+				gbInsta:AddLabel("The server can notice this. Your account may be punished.", true)
 				tgInsta:AddKeyPicker("InstaKillKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Insta Kill" })
 
 				gbInsta:AddSlider("InstaKillThreshold", {
@@ -710,33 +712,21 @@ return function(ctx)
 				})
 
 				do
-					-- The newest names were given by the user. Every other boss the game's own journal lists is added too, so a boss the
-					-- game adds later shows up here without an update. Names that match one already listed are not repeated.
-					local bossLabels = {
+					-- The list is the game's own journal, so a boss the game adds later shows up without an update. Read its plain table
+					-- only: calling the boss scanner while the menu is being built lowered the thread's permission level, which broke
+					-- this section and every one after it.
+					local journal = ctx.scene.JournalMod
+					local bosses = journal and type(journal.Bosses) == "table" and journal.Bosses or {}
+					local bossLabels = BossNames.labels(bosses, {
 						"Choso", "Naoya Zenin", "Jogo", "Hanami", "Toji Fushiguro", "Yuta Okkotsu", "Mei Mei", "Maki Zen'in",
 						"Higuruma", "Sukuna", "Gojo", "Yago", "Megumi",
-					}
-					-- Reads the journal's plain boss table only. Calling the boss scanner while the menu is being built lowered the thread's
-					-- permission level, which broke this section and every one after it.
-					local listed = nil
-					pcall(function()
-						if JournalMod and type(JournalMod.Bosses) == "table" then listed = JournalMod.Bosses end
-					end)
-					if type(listed) == "table" then
-						for _, b in ipairs(listed) do
-							local nm = (type(b) == "table") and tostring(b.Name or b.Key or "") or ""
-							local low = nm:lower()
-							local known = (low == "")
-							for _, have in ipairs(bossLabels) do
-								local hl = have:lower()
-								if hl == low or hl:find(low, 1, true) or low:find(hl, 1, true) then
-									known = true
-									break
-								end
-							end
-							if not known then
-								bossLabels[#bossLabels + 1] = nm
-							end
+					})
+					-- The default choices, under the names the journal uses
+					for label, on in pairs(table.clone(S.farm.bossTargets)) do
+						local boss = on and BossNames.fromLabel(bosses, label)
+						if boss then
+							S.farm.bossTargets[label] = nil
+							S.farm.bossTargets[tostring(boss.Name or boss.Key)] = true
 						end
 					end
 					bindBooleanMap(gbBossCfg, "FarmBossTargets", "Target Bosses", S.farm.bossTargets, bossLabels,
@@ -1045,6 +1035,7 @@ return function(ctx)
 					Tooltip  = "Teleport jumps straight there. Fly is slower. Farms use this too.",
 					Callback = function(v) S.move.travelMode = v end,
 				})
+				gbTravel:AddLabel("Teleport: the server can notice this. Your account may be punished.", true)
 
 				gbTravel:AddSlider("MoveTravelSpeed", {
 					Text     = "Travel Speed",
@@ -1268,20 +1259,18 @@ return function(ctx)
 				})
 
 				gbSafe:AddToggle("UiAutoReexec", {
-					Text    = "Auto Reload on Teleport",
+					Text    = "Resume After Switch Server",
 					Default = S.ui.autoReexec,
-					Tooltip = "Reloads Fluffy with your settings when switching servers or entering Ranked. Always on for raids.",
-					Callback = function(v)
-						S.ui.autoReexec = v
-						if v and type(ctx.setupAutoReexec) == "function" then
-							ctx.setupAutoReexec()
-						end
-					end,
+					Tooltip = "Your farm carries on in the new server. Raids always do.",
+					Callback = function(v) S.ui.autoReexec = v end,
 				})
 
 				gbSafe:AddButton({
 					Text = "Switch Server",
-					Func = function() Guards.serverHop() end,
+					Func = function()
+						ctx.lastServerSwitchAt = os.clock()
+						Guards.serverHop()
+					end,
 				})
 
 				gbSafe:AddDivider("Server Status")
@@ -1344,19 +1333,15 @@ return function(ctx)
 						SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen" })
 						SaveManager:SetFolder("Fluffy/Calamity")
 						SaveManager:BuildConfigSection(subAppear, "folder-cog")
-						-- Fresh start on every execute, except right after a teleport
-						if getgenv().__FluffyResume then
-							getgenv().__FluffyResume = nil
-							SaveManager:Load("Teleport")
-						end
+						-- Every activity is still off here, so no loop has acted on a default yet
+						SaveManager:LoadAutoloadConfig()
 					end)
 				end
 			end)
 
 			applyHideName(S.ui.hideName)
-			if type(ctx.setupAutoReexec) == "function" then
-				ctx.setupAutoReexec()
-			end
+			ctx.resumeActivities()
+			ctx.watchTeleports()
 
 			-- ====================================================================
 			-- LIVE UI HEARTBEAT

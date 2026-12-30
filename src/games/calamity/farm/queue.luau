@@ -493,9 +493,12 @@ return function(ctx)
 			end
 			if S.farm.autoRaid then
 				Automation.activeTask = "Raids"
-				if stepWaveRaids(myChar, myHrp, myHum, dt, now) then
+				local ranR, rsn = stepWaveRaids(myChar, myHrp, myHum, dt, now)
+				if ranR then
 					Automation.queueNote = "Direct: Auto Raid"
 					return
+				elseif rsn then
+					skippedDirect[#skippedDirect + 1] = rsn
 				end
 			end
 			if S.farm.autoPhoneJobs then
@@ -549,8 +552,8 @@ return function(ctx)
 					end
 				elseif taskName == "Raids" then
 					Automation.activeTask = "Raids"
-					ran = stepWaveRaids(myChar, myHrp, myHum, dt, now)
-					if not ran then skipReason = "Raid not ready" end
+					ran, skipReason = stepWaveRaids(myChar, myHrp, myHum, dt, now)
+					if not ran then skipReason = skipReason or "Raid not ready" end
 				elseif taskName == "Wanted Bounties" then
 					ran, skipReason = ctx.SideQuests.stepBounty(myChar, myHrp, myHum, dt, now)
 				elseif taskName == "Side Quests" or taskName == "Clan & Quests" then -- the old name lives on in saved configs
