@@ -86,6 +86,16 @@ return function(ctx)
 		return position
 	end
 
+	-- Where the way to the next zone starts: a point, a door by its name, or the end of the drawn path
+	function JobPlace.routePoint(info, route)
+		if typeof(route.via) == "Vector3" then return route.via end
+		local door = type(route.via) == "string" and child(child(info.kit, "Doors"), route.via)
+		local at = door and ctx.Movement.getModelPos(door)
+		if at then return at end
+		local points = type(route.points) == "table" and route.points or {}
+		return typeof(points[#points]) == "Vector3" and points[#points] or nil
+	end
+
 	-- Is this point inside the job's own zones?
 	function JobPlace.contains(info, position)
 		local areas = child(info.kit, "Areas")
@@ -224,6 +234,10 @@ return function(ctx)
 			if best then return best end
 		end
 		return nil
+	end
+
+	function JobPlace.promptAt(prompt)
+		return ctx.Movement.getModelPos(prompt.Parent)
 	end
 
 	-- A prompt of this job near a point; the target's own first

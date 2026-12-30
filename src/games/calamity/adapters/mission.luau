@@ -93,6 +93,7 @@ return function(ctx)
 			complete = stream.completeAt ~= nil,
 			car = car,
 			talk = stream.talk,
+			window = LocalPlayer:GetAttribute("InDialogue") == true,
 			fading = now < stream.doorUntil,
 			serial = stream.serial,
 			outcome = stream.outcome,
