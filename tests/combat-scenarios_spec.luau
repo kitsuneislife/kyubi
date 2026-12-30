@@ -262,6 +262,72 @@ test("keeps hiding on the last life of a perma slot", function()
 	clean(s)
 end)
 
+-- Guard and held keys --------------------------------------------------------------------------------------
+local function blockCalls(s, name: string, pressed: boolean, since: number?): number
+	local count = 0
+	for _, call in s.called(name, "Block", since) do
+		count += if call.args[2] == pressed then 1 else 0
+	end
+	return count
+end
+
+test("a guard ends on its own, and the release repeats until the server ends it", function()
+	local s = booted()
+	assert(s.ctx().GameAdapter.pressBlock(0.2, false, {}), "no guard")
+	s.world.data.behaviors.Blocking = {}
+	s.advance(1)
+	assert(blockCalls(s, "VirtualKeys", false) == 1, "not released")
+	assert(blockCalls(s, "EntityPacket.Input", false) >= 2, "released only once")
+	s.world.data.behaviors.Blocking = nil
+	s.advance(0.5)
+	local ended = now(s)
+	s.advance(2)
+	assert(blockCalls(s, "EntityPacket.Input", false, ended) == 0, "still releasing")
+	clean(s)
+end)
+
+test("a guard that is always extended still has an end", function()
+	local s = booted()
+	local adapter = s.ctx().GameAdapter
+	watch(s, 5, function()
+		adapter.pressBlock(0.3, false, { guardOnly = true })
+	end)
+	assert(blockCalls(s, "VirtualKeys", false) >= 1, "held for 5 s")
+	clean(s)
+end)
+
+test("ends a block the server forgot, but never the player's own", function()
+	local function strays(farming: boolean, key: boolean): number
+		local s = booted()
+		s.toggle("FarmAutoBoss", farming)
+		s.advance(1)
+		s.world.keys.F = key or nil
+		s.world.data.behaviors.Blocking = {}
+		s.advance(4.5)
+		clean(s)
+		return blockCalls(s, "EntityPacket.Input", false)
+	end
+	local sent = strays(true, false)
+	assert(sent >= 3 and sent <= 4, "sent " .. sent)
+	assert(strays(true, true) == 0, "fought the player's key")
+	assert(strays(false, false) == 0, "not farming: the player may hold it")
+end)
+
+test("a held key is let go when nobody renews it, and before a guard", function()
+	local s = booted()
+	local adapter = s.ctx().GameAdapter
+	adapter.setHoldAction("Charge", true)
+	s.advance(2)
+	assert(adapter.heldActions.Charge ~= true, "still held")
+	watch(s, 2, function()
+		adapter.setHoldAction("Charge", true)
+	end)
+	assert(adapter.heldActions.Charge == true, "let go while in use")
+	assert(adapter.pressBlock(0.2, false, {}), "no guard")
+	assert(adapter.heldActions.Charge ~= true, "guarded while charging")
+	clean(s)
+end)
+
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("combat-scenarios_spec failed", 0)

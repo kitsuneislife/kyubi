@@ -242,7 +242,6 @@ return function(ctx)
 		engineState.lagDt = (engineState.lagDt or 0.016) * 0.78 + math.min(rawDt, 0.085) * 0.22
 
 		local effParryWin, _, hasPerfectParry = GameAdapter.getEffectiveParryWindows()
-		GameAdapter.confirmRelease(now)
 
 		-- Release expired virtual block cleanly ONLY if no safe parryable follow-up lands inside our parry window
 		if GameAdapter.ourBlockHeld and now >= GameAdapter.ourBlockReleaseAt then

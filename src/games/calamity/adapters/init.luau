@@ -544,7 +544,8 @@ return function(ctx)
 			if GameAdapter.ourBlockHeld then
 				local heldAge = now - GameAdapter.ourBlockDownAt
 				if (not isBlockBypass) and (isGuardOnly or (heldAge + math.max(nextHitEta, 0)) < (effWin - 0.045)) then
-					GameAdapter.ourBlockReleaseAt = math.max(GameAdapter.ourBlockReleaseAt, now + targetHold)
+					GameAdapter.ourBlockReleaseAt = math.min(math.max(GameAdapter.ourBlockReleaseAt, now + targetHold),
+						GameAdapter.ourBlockDownAt + AC_LIMITS.guard.longestHoldSec)
 					return true, isGuardOnly and "guard_extended" or "extended_fresh"
 				end
 				-- Drop stale guard first; if we have > 25ms margin, let the next frame raise Block(true)
@@ -567,6 +568,7 @@ return function(ctx)
 				return false, "flood_guard"
 			end
 
+			GameAdapter.releaseHoldActions() -- the server refuses a guard while charging
 			GameAdapter.lastBlockFireAt = now
 			GameAdapter.ourBlockHeld = true
 			GameAdapter.ourBlockDownAt = now
@@ -635,22 +637,6 @@ return function(ctx)
 			end
 			GameAdapter.releaseSentAt = now
 			return true
-		end
-
-		-- The server drops a release that arrives while we are stunned and keeps us blocking, which blocks
-		-- dodges and new parries. Send it again until the block is really gone.
-		function GameAdapter.confirmRelease(now)
-			if not GameAdapter.releaseSentAt or GameAdapter.ourBlockHeld then return end
-			local beh = GameAdapter.getLocalBehavior()
-			local since = now - GameAdapter.releaseSentAt
-			if not beh or beh:GetBehavior("Blocking") == nil then
-				if since > 0.4 then GameAdapter.releaseSentAt = nil end
-			elseif since > ctx.getWireRttMs() / 1000 + 0.05
-				and not UserInputService:IsKeyDown(Enum.KeyCode.F) and allowPacketNow()
-			then
-				GameAdapter.releaseSentAt = now
-				pcall(function() GameAdapter.EntityPacket.Input:Fire("Block", false, {}) end)
-			end
 		end
 
 		-- Wall-checked Directional Roll Solver ("A" | "D" | "S" | "W")
@@ -985,26 +971,6 @@ return function(ctx)
 						end
 					end)
 				end)
-				return true
-			end
-			return false
-		end
-
-		-- Rate-guarded continuous hold action (e.g. "Charge" Cursed Energy)
-		function GameAdapter.setHoldAction(actionName, wantDown)
-			GameAdapter.init()
-			local cur = GameAdapter.heldActions[actionName] == true
-			if cur == (wantDown == true) then return true end
-			if wantDown and not allowPacketNow() then return false end
-			GameAdapter.heldActions[actionName] = (wantDown == true)
-			local vk = GameAdapter.VirtualKeys
-			if vk and type(vk.Press) == "function" then
-				pcall(vk.Press, actionName, wantDown == true)
-				return true
-			end
-			local ep = GameAdapter.EntityPacket
-			if ep and ep.Input then
-				pcall(function() ep.Input:Fire(actionName, wantDown == true, {}) end)
 				return true
 			end
 			return false
