@@ -179,26 +179,42 @@ return function(ctx)
 
 		-- true once we stand within reach; otherwise keeps travelling
 		local SETTLE_SEC = 0.6 -- the server ignored talks sent 0.1 s after a teleport
+		local ARRIVED_SLACK = 1.5 -- studs past the reach the travel service still calls arrived
 		local reachedAt = nil
+		local unreachable = nil -- why the last trip of this step was set aside
 		local function goTo(myChar, myHrp, pos, reach, dt, label)
 			local dist = (pos - myHrp.Position).Magnitude
 			kit.dismount(myChar, myHrp)
-			if dist <= reach then
+			if dist <= reach + (reachedAt and ARRIVED_SLACK or 0) then
 				Movement.setFarmDriving(false)
 				Movement.armSoftLanding(0.5)
 				reachedAt = reachedAt or os.clock()
 				return os.clock() - reachedAt >= SETTLE_SEC
 			end
-			reachedAt = nil
-			local _, text = Movement.farmTravel({
+			local travel, text = Movement.farmTravel({
 				kind = "point", label = label, at = pos, reach = reach, height = 2.2,
 				lift = dist > 40 and 20 or 0, speed = S.move.tweenSpeed,
 			})
+			reachedAt = if travel == "arrived" then os.clock() else nil
+			unreachable = if travel == "aside" then text else nil
 			kit.setStatus(text)
 			return false
 		end
 
 		Side.goTo = goTo
+
+		-- A step whose trip was set aside does not hold the queue: other work goes on.
+		local function skipUnreachable(step)
+			return function(...)
+				unreachable = nil
+				local ran, reason = step(...)
+				if ran and unreachable then
+					Movement.setFarmDriving(false)
+					return false, unreachable
+				end
+				return ran, reason
+			end
+		end
 
 		local function kaisenModel(match)
 			local world = Workspace:FindFirstChild("World")
@@ -293,6 +309,10 @@ return function(ctx)
 			end
 			if not kit.stepStory(myChar, myHrp, myHum, dt, now, quest.id) then
 				kit.setStatus("Waiting on " .. tostring(quest.ti))
+			end
+			if unreachable then
+				setAside[quest.id] = now + SKIP_SEC -- the next quest gets its turn
+				progress.key = nil
 			end
 			return true
 		end
@@ -852,6 +872,10 @@ return function(ctx)
 			end
 			if not S.farm.rerollFarm and stepClanOffer(myChar, myHrp, dt, now) then return true end
 			return false, "No side quest on offer"
+		end
+
+		for _, name in { "step", "stepBounty", "stepFood" } do
+			Side[name] = skipUnreachable(Side[name])
 		end
 	end)() end
 end

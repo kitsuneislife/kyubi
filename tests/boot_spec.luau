@@ -414,6 +414,21 @@ test("a shrine that cannot be reached does not stop the farm", function()
 	assert(#s.called("Phone", "In", since) > 0, "never went on call: " .. s.status())
 	clean(s, "shrine")
 end)
+test("a place to eat that cannot be reached does not stop the farm", function()
+	local s = booted()
+	local pins = s.world.folder(s.world.services.ReplicatedStorage, "FoodShopPins")
+	s.world.tree.setAttr(pins, "harness", s.position() + Vector3.new(60, -400, 0))
+	s.world.answers.UseItem = function() return false, "none" end -- nothing in the bag
+	s.attribute("Hunger", 10)
+	s.attribute("Yen", 100000)
+	s.toggle("FarmAutoFood", true)
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(125) -- all four tries
+	local since = s.world.sched.now
+	s.advance(45)
+	assert(#s.called("Phone", "In", since) > 2, "never went on call: " .. s.status())
+	clean(s, "food")
+end)
 
 -- Settings ----------------------------------------------------------------------------------------------
 test("a new run restores settings, and starts nothing", function()
