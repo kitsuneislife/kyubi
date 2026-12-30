@@ -139,6 +139,7 @@ end
 -- A new recovery counts its flat time from its own start
 function Healer.begin(self: any, now: number)
 	self.low, self.gainAt = self.health, now
+	self.blindTries, self.tried = 0, nil -- bandages may have been bought since
 end
 
 -- The heal to use now, or nil while the last one works

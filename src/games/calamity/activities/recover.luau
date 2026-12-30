@@ -26,6 +26,7 @@ export type Facts = {
 	profile: Profile.Profile,
 	settings: { retreat: number?, rest: number?, back: number? },
 	canRest: boolean?, -- false in a place where standing still makes no sense
+	knocked: boolean?, -- on the ground, where no heal works
 }
 
 export type Hands = {
@@ -82,7 +83,7 @@ local function endTrip(ctx: any, why: string)
 end
 
 local function heal(ctx: any, snapshot: Snapshot, lease: Arbiter.Lease?)
-	if not lease then
+	if not lease or snapshot.knocked then
 		return
 	end
 	local choice = ctx.healer:pick(snapshot.profile, snapshot.now)
@@ -231,6 +232,11 @@ function Recover.step(self: any, facts: Facts, dt: number): (string, Machine.Sta
 		return if status.phase == "done" then "fine" else "gaveUp", status
 	end
 	return "recovering", status
+end
+
+-- Resting where it stands, as opposed to hiding from a fight
+function Recover.isResting(self: any): boolean
+	return self._context.mode == "rest"
 end
 
 -- The activity was turned off, or the character died

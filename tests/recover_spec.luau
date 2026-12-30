@@ -130,8 +130,10 @@ test("attacked while resting: fights, or retreats when low", function()
 
 	world = setup({ health = 30, inCombat = false })
 	eq(world.run(1), "recovering")
+	eq(world.recover:isResting(), true, "resting")
 	world.facts.inCombat = true
 	eq(world.run(1), "recovering")
+	eq(world.recover:isResting(), false, "resting")
 	eq(world.trips, 1, "trips")
 end)
 
@@ -177,6 +179,29 @@ test("bandages without a readable count stop after two useless ones", function()
 	world.travel = "arrived"
 	world.run(60)
 	eq(world.items, 2)
+end)
+
+test("a new recovery tries bandages again", function()
+	local world = setup({ health = 30 })
+	world.facts.profile = Profile.build({ energyAttr = "none", moves = {} })
+	world.travel = "arrived"
+	world.run(25)
+	eq(world.items, 2)
+	world.facts.health = 90
+	eq(world.run(0.1), "fine")
+	world.facts.health = 30
+	world.run(5)
+	eq(world.items, 3)
+end)
+
+test("no heal is spent while knocked down", function()
+	local world = setup({ health = 30, knocked = true })
+	world.travel = "arrived"
+	world.run(5)
+	eq(world.items, 0)
+	world.facts.knocked = false
+	world.run(0.2)
+	eq(world.items, 1)
 end)
 
 test("poison does not stop the healing, a hit does", function()

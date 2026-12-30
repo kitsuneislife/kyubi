@@ -59,6 +59,7 @@ return {
                 require("./farm/bosses"),
                 require("./farm/phone-jobs"),
                 require("./farm/missions"),
+                require("./farm/recovery"),
                 require("./farm/queue"),
                 require("./side-quests"),
                 require("./reroll"),

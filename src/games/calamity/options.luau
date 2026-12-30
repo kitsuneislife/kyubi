@@ -644,7 +644,7 @@ return function(ctx)
 				gbCombat:AddToggle("FarmLowHpSafe", {
 					Text    = "Safe Retreat on Low HP",
 					Default = S.farm.lowHpSafe == true,
-					Tooltip = "Hides underground below 35% HP and bandages until 70%. Side quests always retreat on their own.",
+					Tooltip = "Leaves the fight below 35% HP, heals out of reach and returns at 70%. Rests after a fight that ended below 45%.",
 					Callback = function(v) S.farm.lowHpSafe = v end,
 				})
 

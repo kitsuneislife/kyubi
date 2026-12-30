@@ -105,6 +105,7 @@ return function(ctx)
 		if not myChar or not myHrp or not myHum then -- EC-009, QoL #5
 			Movement.setFarmDriving(false)
 			stopChargingCe()
+			farm.stopRecovery()
 			farm.underneathActive = false
 			Automation.status = "Waiting for character respawn..."
 			return
@@ -185,70 +186,15 @@ return function(ctx)
 			sustainState.kneelSeenAt = 0
 		end
 
-		-- 1. Optional Low-HP Underground Breather (< 35% -> 70% HP) + Auto Bandage (S.farm.lowHpSafe)
-		--    Stays ~14 studs underground and ~24 studs offset (~28st total): unreachable by melee/AoE/poison
-		--    while remaining WELL INSIDE boss aggro/leash radius so boss HP never resets, and holds still
-		--    at the pocket so Bandaging & natural HP regen are never interrupted!
-		local hpPct = (myHum.Health / math.max(myHum.MaxHealth, 1)) * 100
+		-- 1. Safe Retreat: leave the fight when health is low, heal, come back (activities/recover)
 		if farmOn and S.farm.lowHpSafe == true and myHum.Health > 0 then
-			if hpPct < 35 then
-				if not farm.lowHpRetreating then
-					farm.lowHpRetreating = true
-					local tAnchor = nil
-					if farm.engagedTarget and farm.engagedTarget.Parent then
-						tAnchor = Movement.getModelPos(farm.engagedTarget)
-					end
-					sustainState.retreatAnchor = tAnchor or myHrp.Position
-				end
-			elseif hpPct >= 70 then
-				farm.lowHpRetreating = false
-				sustainState.retreatAnchor = nil
-			end
-			if farm.lowHpRetreating then
+			local canRest = not RaidHelper.isActive() and not isInActiveMission() and getActivePickupCar() == nil
+			if farm.stepRecovery(myChar, myHrp, myHum, canRest, dt, now) then
 				stopChargingCe()
-				Movement.setFarmDriving(true)
-				local anchor = sustainState.retreatAnchor or myHrp.Position
-				if farm.engagedTarget and farm.engagedTarget.Parent then
-					local liveAnchor = Movement.getModelPos(farm.engagedTarget)
-					if liveAnchor and (liveAnchor - anchor).Magnitude > 14 then
-						anchor = liveAnchor
-						sustainState.retreatAnchor = liveAnchor
-					end
-				end
-				local away = Vector3.new(myHrp.Position.X - anchor.X, 0, myHrp.Position.Z - anchor.Z)
-				away = (away.Magnitude > 0.25) and away.Unit or Vector3.new(1, 0, 0)
-				local floorMin = (AC_LIMITS.automation.voidFloorY or -180) + 14
-				local raidBounds = RaidHelper.isActive() and RaidHelper.getArenaBounds(now) or nil
-				local safePos = Vector3.new(
-					anchor.X + away.X * 24,
-					math.max(anchor.Y - 14, floorMin),
-					anchor.Z + away.Z * 24
-				)
-				if raidBounds then safePos = RaidHelper.clampPos(safePos, now) end
-				farm.underneathActive = true
-				if (safePos - myHrp.Position).Magnitude > 2.5 then
-					Movement.stepTowardPoint(myChar, myHrp, safePos, 54, dt, 0)
-				else
-					myHrp.CFrame = myHrp.CFrame.Rotation + safePos
-				end
-				myHrp.AssemblyLinearVelocity = Vector3.zero
-				myHrp.AssemblyAngularVelocity = Vector3.zero
-				Movement.armSoftLanding(0.5)
-
-				local knocked = (myChar:GetAttribute("KnockedDown") == true)
-				if not knocked and (now - farm.lastBandageAt) >= 8.0 then
-					farm.lastBandageAt = now
-					local bandRem = getRemote("Bandaging", "RemoteEvent")
-					if bandRem then pcall(function() bandRem:FireServer("start") end) end
-				end
-				Automation.status = knocked
-					and ("Knocked (%d%%), recovering underground"):format(math.floor(hpPct + 0.5))
-					or ("Low HP (%d%%), healing underground"):format(math.floor(hpPct + 0.5))
 				return
 			end
 		else
-			farm.lowHpRetreating = false
-			sustainState.retreatAnchor = nil
+			farm.stopRecovery()
 		end
 
 		-- 2. Post-Kill / Nearby Loot, Cursed Orb & Yen Sweep (skipped if carrying mission item/body!)

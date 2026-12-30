@@ -125,11 +125,9 @@ return function(ctx)
 	farm.lastExecuteAt     = 0
 	farm.lastPromptAt      = 0
 	farm.lastSenseAt       = 0
-	farm.lastBandageAt     = 0
 	farm.lastSimpleDomAt   = 0
 
 	farm.postKillLootUntil  = 0
-	farm.lowHpRetreating    = false
 	farm.chargingCeNow      = false
 	farm.underneathActive   = false
 	farm.activePromptHoldTo = 0
@@ -356,7 +354,6 @@ return function(ctx)
 
 	local sustainState = {
 		kneelSeenAt     = 0,
-		retreatAnchor   = nil,
 		emptyGrounds    = {},
 		lastStoryDiagAt = 0,
 		lastVeilCastAt  = 0,
@@ -430,7 +427,7 @@ return function(ctx)
 		releaseActivePromptHold()
 		resetInstaKillState()
 		Movement.setFarmDriving(false)
-		farm.lowHpRetreating = false
+		if farm.stopRecovery then farm.stopRecovery() end
 		farm.engagedTarget = nil
 		farm.activePromptHoldTo = 0
 		if statusMsg then
