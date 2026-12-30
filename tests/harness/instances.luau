@@ -837,6 +837,7 @@ function Instances.new(scheduler)
 		base = "Instance",
 		props = { AbsoluteSize = absoluteSize, AbsolutePosition = absolutePosition },
 	}
+	CLASSES.BillboardGui = { base = "GuiBase2d", props = { Enabled = true } }
 	CLASSES.ScreenGui = {
 		base = "GuiBase2d",
 		props = {

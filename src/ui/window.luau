@@ -45,7 +45,7 @@ function Window._build(self: any)
 	local gui = ctx.scope:add(Make.new("ScreenGui", {
 		Name = "kyubi",
 		ResetOnSpawn = false,
-		DisplayOrder = 100,
+		DisplayOrder = 200, -- over every overlay of the game modules
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		Parent = guiParent(),

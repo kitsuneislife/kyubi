@@ -37,6 +37,8 @@ return {
                 require("./world/art"),
                 require("./world/staff-guard"),
                 require("./world/anti-afk"),
+                require("./world/hide-players"),
+                require("./world/black-screen"),
                 require("./world/status-hud"),
                 require("./world/quest-arrow"),
                 require("./world/travel"),

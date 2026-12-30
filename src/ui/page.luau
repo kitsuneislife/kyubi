@@ -11,6 +11,7 @@ local Special = require("./special")
 type Box = { title: string, rows: { any }, link: string? }
 
 local ONE_COLUMN_UNDER = 480 -- pixels at scale 1
+local ONE_COLUMN_UNDER_PC = 600 -- a number row there has a slider too, which takes 170 pixels from its name
 
 local Page = {}
 Page.__index = Page
@@ -178,6 +179,10 @@ function Page._results(self: any): { { Box } }
 	return columns
 end
 
+function Page._single(self: any): boolean
+	return self.width < (if self.ctx.touch then ONE_COLUMN_UNDER else ONE_COLUMN_UNDER_PC)
+end
+
 function Page._columns(self: any): { { Box } }
 	return if self.ctx.query then self:_results() else self.ctx.model.tabByName[self.ctx.tab].columns :: any
 end
@@ -185,7 +190,7 @@ end
 -- What decides which rows there are and which of them can be used.
 function Page._key(self: any, columns: { { Box } }): string
 	local ctx = self.ctx
-	local parts = { ctx.query or ctx.tab, ctx:goal().key, tostring(self.width < ONE_COLUMN_UNDER) }
+	local parts = { ctx.query or ctx.tab, ctx:goal().key, tostring(self:_single()) }
 	for _, column in columns do
 		for _, box in column do
 			for _, row in box.rows do
@@ -214,7 +219,7 @@ function Page._build(self: any, columns: { { Box } })
 		text(ctx, body, "Try a word for what it does, like speed, boss or heal.", 1)
 		return
 	end
-	local single = self.width < ONE_COLUMN_UNDER
+	local single = self:_single()
 	if single then
 		Make.list(holder, 10)
 	end

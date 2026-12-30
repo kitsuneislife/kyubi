@@ -1066,6 +1066,39 @@ test("reroll: with consent the life ends, and Pause still stops the choice", fun
 	s.advance(10)
 	assert(#s.called("Tengen", "Choose") == 1, "did not choose")
 end)
+test("reroll: an absent or unreadable Reincarnations is unknown, so no life ends", function()
+	for _, value in { "absent", "soon", -1, 0.5, 0 / 0, true } do
+		local s = booted()
+		for name, set in { Level = 60, LifeMode = "perma", Lives = 3, Yen = 300000 } do
+			s.attribute(name, set)
+		end
+		if value ~= "absent" then
+			s.attribute("Reincarnations", value)
+		end
+		s.toggle("FarmReroll", true)
+		s.option("FarmRerollReincarnate", true)
+		s.advance(20)
+		assert(health(s) > 0 and #s.called("DeathCard") == 0, "the life was ended with " .. tostring(value))
+		local told = s.ctx().status:report()
+		assert(told.state == "attention" and string.find(told.headline, "Can't tell if you were reborn", 1, true), told.headline)
+	end
+end)
+test("reroll: Reincarnations lost after a death leaves the rest to the player", function()
+	local s = readyToReroll()
+	s.option("FarmRerollReincarnate", true)
+	for _ = 1, 20 do
+		if health(s) == 0 then
+			break
+		end
+		s.advance(0.25)
+	end
+	assert(health(s) == 0, "the life goes on")
+	s.fromServer("Tengen", "Life", { Reincarnate = "open" })
+	s.attribute("Reincarnations", nil)
+	s.advance(10)
+	assert(#s.called("DeathCard") == 0, "pressed continue")
+	assert(#s.called("Tengen", "Choose") == 0, "chose to be reborn")
+end)
 test("reroll: consent taken back right after a death leaves the death card to the player", function()
 	local s = readyToReroll()
 	s.option("FarmRerollReincarnate", true)
@@ -1079,6 +1112,167 @@ test("reroll: consent taken back right after a death leaves the death card to th
 	s.option("FarmRerollReincarnate", false)
 	s.advance(8)
 	assert(#s.called("DeathCard") == 0, "pressed continue without consent")
+end)
+test("reroll: consent goes off when the goal changes or the run stops", function()
+	local s = readyToReroll()
+	local store = s.ctx().store
+	local function given()
+		return store:get("FarmRerollReincarnate")
+	end
+	s.option("FarmGoal", "boss")
+	s.option("FarmRerollReincarnate", true)
+	s.option("FarmGoal", "reroll")
+	s.advance(0.1)
+	assert(not given(), "kept over a change of goal")
+
+	s = booted()
+	store = s.ctx().store
+	s.toggle("FarmReroll", true)
+	s.option("FarmRerollReincarnate", true)
+	s.advance(0.1)
+	s.toggle("FarmReroll", false)
+	s.advance(0.1)
+	assert(not given(), "kept over Pause")
+
+	s.option("FarmRerollReincarnate", true)
+	s.toggle("FarmReroll", true)
+	s.advance(3)
+	assert(given(), "given before Start, for this goal")
+	s.option("FarmStopLevel", 1)
+	s.advance(3)
+	assert(not s.ctx().goals:running() and not given(), "kept over a stop by a limit")
+end)
+test("reroll: no life ends inside a raid or a job", function()
+	for what, begin in {
+		raid = function(s)
+			s.startRaid("pit")
+		end,
+		job = function(s)
+			s.startJob({ { kind = "curse", at = Vector3.new(-2900, 3, 3000), name = "Curse" } })
+		end,
+	} do
+		local s = readyToReroll()
+		begin(s)
+		s.option("FarmRerollReincarnate", true)
+		s.advance(20)
+		assert(health(s) > 0 and #s.called("DeathCard") == 0, "the life was ended in a " .. what)
+		assert(string.find(s.ctx().RerollFarm.status, "raid or job", 1, true), s.ctx().RerollFarm.status)
+		if what == "raid" then
+			s.endRaid("won")
+		else
+			s.endJob()
+		end
+		s.advance(30)
+		assert(#s.called("DeathCard") > 0, "waits forever after the " .. what)
+	end
+end)
+test("Hide players: gone on this screen only, back when it goes off and at unload", function()
+	local s = booted()
+	local env = s.world.env
+	local other = s.tree.make("Player", { Name = "SomeoneElse", UserId = 7654321 })
+	local function body(name)
+		local model = s.tree.make("Model", { Name = name, Parent = s.world.workspace }, {
+			s.tree.make("Part", { Name = "HumanoidRootPart", CFrame = env.CFrame.new(30, 3, 0) }),
+			s.tree.make("Part", { Name = "Half", LocalTransparencyModifier = 0.5 }),
+			s.tree.make("BillboardGui", { Name = "Tag" }),
+		})
+		return model
+	end
+	local first = body("SomeoneElse")
+	s.tree.set(other, "Character", first)
+	s.tree.set(other, "Parent", env.game:GetService("Players"))
+	local foe = s.enemy({ at = env.Vector3.new(20, 3, 0) })
+	local function look(model)
+		local get = s.tree.get
+		return get(model.HumanoidRootPart, "LocalTransparencyModifier"), get(model.Half, "LocalTransparencyModifier"), get(model.Tag, "Enabled")
+	end
+	local function shown(model, what)
+		local root, half, tag = look(model)
+		assert(root == 0 and half == 0.5 and tag, what)
+	end
+	local function hidden(model, what)
+		local root, half, tag = look(model)
+		assert(root == 1 and half == 1 and not tag, what)
+	end
+	s.advance(2)
+	shown(first, "hidden while it is off")
+	s.option("PerfHidePlayers", true)
+	s.advance(2)
+	hidden(first, "still seen")
+	assert(s.tree.get(first, "Parent") == s.world.workspace and s.tree.get(first.HumanoidRootPart, "Transparency") == 0, "more than its look changed")
+	for _, model in { foe.model, s.world.character } do
+		for _, part in model:GetDescendants() do
+			assert(not part:IsA("BasePart") or s.tree.get(part, "LocalTransparencyModifier") == 0, "hid " .. part:GetFullName())
+		end
+	end
+	local second = body("SomeoneElse") -- respawned
+	s.tree.set(other, "Character", second)
+	s.advance(2)
+	hidden(second, "seen after a respawn")
+	shown(first, "the old body")
+
+	s.option("ParryPlayers", true)
+	s.option("ParryEnabled", true)
+	s.advance(2)
+	shown(second, "hidden while Auto Parry answers players")
+	s.option("ParryEnabled", false)
+	s.advance(2)
+	hidden(second, "seen after Auto Parry")
+	s.option("PerfHidePlayers", false)
+	s.advance(0.1)
+	shown(second, "hidden after it went off")
+	s.option("PerfHidePlayers", true)
+	s.advance(2)
+	clean(s, "hide players")
+	s.unload()
+	shown(second, "hidden after unload")
+	s.advance(10)
+	noLeftovers(s)
+end)
+test("Black screen: the text goes on, the goal goes on, and there is a way out", function()
+	local s = booted()
+	local ctx = s.ctx()
+	s.toggle("FarmEnabled", true)
+	s.advance(2)
+	s.option("PerfBlackScreen", true)
+	s.advance(2)
+	assert(not s.world.rendering, "the game is still drawn")
+	local screen = s.find({ name = "BlackScreen" }, s.world.hui)
+	assert(screen and not s.tree.get(screen, "Active"), "it takes the clicks of the game")
+	local gui = s.tree.get(screen, "Parent")
+	assert(s.tree.get(gui, "DisplayOrder") < s.tree.get(ctx.window.gui, "DisplayOrder"), "it covers the window")
+	assert(ctx.goals:running(), "the goal stopped")
+	assert(s.tree.get(s.find({ name = "Headline" }, screen), "Text") == ctx.window.ctx.status.headline, "not the status of the window")
+	s.toggle("FarmEnabled", false)
+	s.advance(2)
+	assert(s.tree.get(s.find({ name = "State" }, screen), "Text") == "Paused", "the text is old")
+	s.click(s.find({ text = "Show the game" }, screen))
+	s.advance(1)
+	assert(s.world.rendering and ctx.store:get("PerfBlackScreen") == false, "no way out")
+	assert(not s.find({ name = "BlackScreen" }, s.world.hui), "still there")
+	s.option("PerfBlackScreen", true)
+	s.advance(1)
+	clean(s, "black screen")
+	s.unload()
+	s.advance(10)
+	noLeftovers(s)
+end)
+test("Current raid follows the raid while no goal runs", function()
+	local s = booted()
+	local ctx = s.ctx()
+	local function row() return ctx.Automation.raidSummary end
+	assert(not ctx.goals:running() and string.find(row(), "Ready", 1, true), row())
+	s.tree.setAttr(s.world.player, "InRaid", "pit")
+	s.raidState({ State = "fight", Wave = 2, Of = 5, Left = 3 })
+	s.advance(0.5)
+	local second = row()
+	assert(string.find(second, "2", 1, true) and not string.find(second, "Ready", 1, true), second)
+	s.raidState({ State = "fight", Wave = 3, Of = 5, Left = 1 })
+	s.advance(0.5)
+	assert(row() ~= second and string.find(row(), "3", 1, true), row())
+	s.tree.setAttr(s.world.player, "InRaid", nil)
+	s.advance(0.5)
+	assert(string.find(row(), "Ready", 1, true), "left the raid: " .. row())
 end)
 test("reroll: consent alone does nothing under another goal", function()
 	local s = booted()

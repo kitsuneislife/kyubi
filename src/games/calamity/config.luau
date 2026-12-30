@@ -145,6 +145,8 @@ return function(ctx)
 		perf = {
 			lowPower  = false,
 			fpsCap    = 0,
+			hidePlayers = false,
+			blackScreen = false,
 		},
 		ui = {
 			autoReexec = false,

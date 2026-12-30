@@ -262,7 +262,7 @@ add({
 		default = false,
 		label = "Reincarnate at 60",
 		desc = "At Curse 60 with 250,000 yen saved, Reroll ends every life left and starts over at level 1. "
-			.. "Off: no life is ended. It turns off each time the script starts.",
+			.. "It turns off when Reroll stops, the goal changes or the script starts.",
 		shownFor = { goal("reroll") },
 		risk = "Can't be undone. It uses up every life, and you lose your level and skill tree. You keep yen and items.",
 	},
@@ -996,6 +996,20 @@ add({
 		label = "FPS limit",
 		desc = "The most frames per second. 0 means no limit.",
 		hook = "fps-cap",
+	},
+	{
+		id = "PerfHidePlayers",
+		type = "toggle",
+		default = false,
+		label = "Hide players",
+		desc = "Other players are not drawn, only on your screen. They stay visible in a spar and while Auto Parry defends against players.",
+	},
+	{
+		id = "PerfBlackScreen",
+		type = "toggle",
+		default = false,
+		label = "Black screen",
+		desc = "For long runs: the game is not drawn, only what the script does. Everything goes on. Show the game on that screen turns it off.",
 	},
 })
 
