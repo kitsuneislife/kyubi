@@ -49,6 +49,8 @@ type Data = {
 	_blocked: string?, -- why navigation gave the way up
 	_picked: string?, -- the raid and grade the record is about
 	_stoodAt: number, -- seconds at the anchor without a ring
+	_loose: boolean, -- stood there long enough: a similar id will do
+	_seen: { string }, -- ids of the entrances here
 	_rested: number,
 	_votedAt: number,
 	_counted: boolean, -- this raid's result is in the record
@@ -106,6 +108,7 @@ local STATES: { [string]: Machine.State } = {
 		onTimeout = Machine.RETRY,
 		enter = function(self: AutoRaid)
 			self._stoodAt = 0
+			self._loose = false
 			self._blocked = nil
 			self._text = "Going to the raid"
 		end,
@@ -263,6 +266,8 @@ function AutoRaid.new(services: Services): AutoRaid
 		_blocked = nil,
 		_picked = nil,
 		_stoodAt = 0,
+		_loose = false,
+		_seen = {},
 		_rested = 0,
 		_votedAt = -math.huge,
 		_counted = false,
@@ -280,8 +285,9 @@ function AutoRaid.new(services: Services): AutoRaid
 		setAside = "SetAside",
 		states = STATES,
 		next = function(state: string, facts: any, elapsed: number): (string?, string?)
-			if state == "Travel" and not facts.inRaid and self._stoodAt >= ENTRANCE_WAIT then
-				return "SetAside", "Raid entrance not found"
+			if state == "Travel" and not facts.inRaid and self._loose and self._stoodAt >= ENTRANCE_WAIT then
+				local seen = if #self._seen > 0 then `. Here: {table.concat(self._seen, ", ", 1, math.min(#self._seen, 4))}` else ""
+				return "SetAside", "Raid entrance not found" .. seen
 			elseif state == "Travel" and not facts.inRaid and self._blocked then
 				return "SetAside", self._blocked
 			end
@@ -348,8 +354,9 @@ function AutoRaid.refresh(self: AutoRaid, now: number, dt: number)
 			self._loot = raid.loot(me.at, now)
 		end
 	else
-		local ring, distance = raid.zone(chosen, me.at)
-		self._ring = ring
+		self._loose = self._loose or self._stoodAt >= ENTRANCE_WAIT
+		local ring, distance, seen = raid.zone(chosen, me.at, self._loose)
+		self._ring, self._seen = ring, seen or {}
 		atZone = ring ~= nil and distance <= RING_LEAVE
 	end
 
@@ -368,6 +375,7 @@ function AutoRaid.refresh(self: AutoRaid, now: number, dt: number)
 	local picked = `{chosen} {choice}`
 	if picked ~= self._picked and not id then
 		self._picked = picked
+		self._loose, self._stoodAt = false, 0
 		self.record.lostInRow = 0 -- the losses were in another raid or grade
 	end
 	self._index = index

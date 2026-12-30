@@ -55,6 +55,17 @@ test("level 39 is told, level 40 may enter, and no raid is swapped in", function
 	eq(List.byId("ton").name, "Ton Room")
 end)
 
+test("an entrance is the exact id, else the only similar one", function()
+	eq(List.entrance("pit", { "Pit", "pit_event" }, true), "Pit")
+	eq(List.entrance("pit", { "pit_event" }), nil, "exact first")
+	eq(List.entrance("pit", { "pit_event", "vault" }, true), "pit_event")
+	eq(List.entrance("pit", { "DisciplinaryPit" }, true), "DisciplinaryPit")
+	eq(List.entrance("pit", { "pit_event", "pit2" }, true), nil, "two could be it")
+	eq(List.entrance("pit", { "pit_ton" }, true), nil, "names another raid too")
+	eq(List.entrance("pit", { "Hospital" }, true), nil)
+	eq(List.entrance("ton", { "Stone Gate" }, true), nil)
+end)
+
 test("an unknown raid and a missing grade say why", function()
 	eq(select(2, Flow.ready(facts({ chosen = "nothing" }))), "There is no raid called nothing")
 	local missing = facts({ chosenGrade = "Grade 9" })
