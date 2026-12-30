@@ -560,6 +560,19 @@ test("veil quest: without cursed energy the next quest gets its turn", function(
 	clean(s, "veil without energy")
 end)
 
+test("a raid entrance counts only with the exact id", function()
+	local s = booted()
+	local ring = s.raidRing("pit")
+	s.advance(1)
+	local zone = s.ctx().Raid.zone
+	assert(zone("pit", s.position()), "its own ring")
+	s.tree.setAttr(ring, "Raid", "pit_event")
+	assert(not zone("pit", s.position()), "another raid was taken for it")
+	s.tree.setAttr(ring, "Raid", "Pit")
+	assert(zone("pit", s.position()), "capitals do not matter")
+	clean(s, "raid ring")
+end)
+
 -- Trips ------------------------------------------------------------------------------------------------
 test("low health: the safe pocket holds the character under the ground", function()
 	local s = booted()
