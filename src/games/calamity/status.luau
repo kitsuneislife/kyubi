@@ -15,7 +15,8 @@ return function(ctx)
 	for _, step in ipairs(GoalPlan.activities) do names[step.key] = step.label end
 	for _, option in ipairs(byId.FarmGoal.options) do goals[option.key] = option.label end
 
-	local function plan()
+	local function plan(reroll)
+		if reroll then return reroll.order end
 		local steps = GoalPlan.plan(function(id) return store:get(id) end)
 		if steps then return steps end
 		local own, on = {}, store:get("FarmQueueOn")
@@ -31,11 +32,45 @@ return function(ctx)
 		return not open and "Paused: " .. tostring(reason) or nil
 	end
 
+	-- What was done since the script started; nothing that is still 0
+	local COUNTS = {
+		{ "missions", "Jobs done" }, { "kills", "Curses exorcised" }, { "loots", "Drops taken" }, { "statsSpent", "Stat points spent" },
+	}
+	local function session()
+		local list = {}
+		for _, count in ipairs(COUNTS) do
+			local number = ctx.Automation.stats[count[1]]
+			if number > 0 then list[#list + 1] = { label = count[2], text = tostring(number) } end
+		end
+		return list
+	end
+
+	local function steps(held)
+		local points = tonumber(ctx.LocalPlayer:GetAttribute("InvestmentPoints")) or 0
+		if points < 1 or store:get("FarmAutoStats") or held.FarmAutoStats then return {} end
+		return { {
+			text = ("%d stat points to spend"):format(points),
+			why = "Spend stat points puts them where the Stat points page says.",
+			action = { id = "spend-stats", label = "Turn on" },
+		} }
+	end
+
+	local function progress(level)
+		local stop = store:get("FarmStopLevel")
+		if stop <= 0 then return nil end
+		return { label = "Until it stops", value = level, max = stop, text = ("Level %d of %d"):format(level, stop) }
+	end
+
 	local function read()
 		local status = ctx.goals:status()
 		local running = ctx.goals:running()
 		local goal = store:get("FarmGoal")
 		if running or goal == "off" then paused = false end
+		local reroll = ctx.RerollFarm.report()
+		local held = reroll and reroll.held or {}
+		local order = plan(reroll)
+		-- an empty order goes nowhere until the player changes it; between two lives Reroll's is empty too
+		local needs = reroll and reroll.needs or (goal == "custom" and #order == 0 and status.text) or nil
 		local mover = ctx.arbiter:holderOf("move")
 		return {
 			goal = goal ~= "off" and (goals[goal] or goal) or nil,
@@ -46,7 +81,12 @@ return function(ctx)
 			note = status.note,
 			activity = status.activity,
 			names = names,
-			plan = plan(),
+			plan = order,
+			needs = needs,
+			progress = progress(tonumber(ctx.LocalPlayer:GetAttribute("Level")) or 0),
+			session = session(),
+			steps = steps(held),
+			held = held,
 			hold = hold(),
 			manual = mover and mover.rung == Ladder.MANUAL and mover.reason or nil,
 		}
@@ -65,6 +105,8 @@ return function(ctx)
 		elseif id == "goal-changed" then
 			if ctx.goals:running() then ctx.goals:stop("The goal was changed") end
 			paused = false
+		elseif id == "spend-stats" then
+			store:set("FarmAutoStats", true)
 		else
 			return false
 		end

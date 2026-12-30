@@ -10,7 +10,6 @@ return function(ctx)
 	local ENV = ctx.ENV
 	local EPOCH = ctx.EPOCH
 	local LocalPlayer = ctx.LocalPlayer
-	local Library = ctx.Library
 	local S = ctx.S
 
 	-- ============================================================================
@@ -100,16 +99,16 @@ return function(ctx)
 	end
 	ctx.spawnLoop = spawnLoop
 
-	local function notify(title, text, duration)
-		if Library and type(Library.Notify) == "function" then
-			pcall(Library.Notify, Library, {
-				Title = tostring(title or "Fluffy"),
-				Description = tostring(text or ""),
-				Time = tonumber(duration) or 3,
-			})
+	-- Messages go to the window; those from before it is open wait for it
+	ctx.waitingNotices = {}
+	function ctx.notify(title, text, duration)
+		local notice = { title = tostring(title or "Kyubi"), text = tostring(text or ""), duration = tonumber(duration) }
+		if ctx.window then
+			pcall(ctx.window.notify, ctx.window, notice)
+		elseif #ctx.waitingNotices < 10 then
+			table.insert(ctx.waitingNotices, notice)
 		end
 	end
-	ctx.notify = notify
 
 	local smoothPingMs = 55
 	local smoothWireRttMs = 55
@@ -196,9 +195,6 @@ return function(ctx)
 				end
 			end
 		end)
-		pcall(function()
-			RunService:Set3dRenderingEnabled(not S.perf.disable3d)
-		end)
 	end
 
 	-- Local event log: the last 200 events in memory, and one line each in a workspace file. Nothing leaves the machine.
@@ -241,9 +237,7 @@ return function(ctx)
 				if state ~= Enum.TeleportState.Failed and isOwnTeleport() then
 					record = ResumeRecord.build(function(id)
 						if id == "FarmGoal" then return ctx.goals:running() end
-						if Settings.schema.byId[id] then return ctx.store:get(id) == true end
-						local toggle = ctx.Toggles[id]
-						return toggle ~= nil and toggle.Value == true
+						return Settings.schema.byId[id] ~= nil and ctx.store:get(id) == true
 					end, game.JobId, os.time())
 				end
 				ctx.store:flush() -- the next server reads the goal from it
@@ -267,17 +261,9 @@ return function(ctx)
 		if not ok then return end
 		local activities = ResumeRecord.accept(record, game.JobId, os.time())
 		if #activities == 0 then return end
-		-- The old switches only show the goal again: which one it is, the settings already say
-		ctx.Library:WithoutSaving(function()
-			for _, id in ipairs(activities) do
-				local toggle = ctx.Toggles[id]
-				if Settings.schema.byId[id] and id ~= "FarmGoal" then
-					ctx.store:set(id, true)
-				elseif toggle then
-					pcall(toggle.SetValue, toggle, true)
-				end
-			end
-		end)
+		for _, id in ipairs(activities) do
+			if id ~= "FarmGoal" then ctx.store:set(id, true) end
+		end
 		if table.find(activities, "FarmGoal") then ctx.goals:start() end
 		ctx.notify("Kyubi", "Carrying on after the teleport.", 6)
 	end
@@ -289,13 +275,8 @@ return function(ctx)
 		S.qte.autoClash = false
 		S.qte.autoVeilChant = false
 		S.qte.autoMomentum = false
-		S.farm.enabled = false
 		S.farm.rerollFarm = false
 		S.farm.rerollReincarnate = false
-		S.farm.autoBoss = false
-		S.farm.autoRaid = false
-		S.farm.autoPhoneJobs = false
-		S.farm.autoClanQuests = false
 		S.farm.instaKill = false
 		S.farm.autoStats = false
 		S.quest.enabled = false
@@ -327,22 +308,6 @@ return function(ctx)
 		table.clear(ctx.Cleanups)
 		table.clear(ctx.Threads)
 		table.clear(ctx.Connections)
-		if Library then
-			if Library.Unloaded ~= true and type(Library.Unload) == "function" then
-				pcall(Library.Unload, Library)
-			end
-			if type(Library.Signals) == "table" then
-				for i = #Library.Signals, 1, -1 do
-					local c = Library.Signals[i]
-					Library.Signals[i] = nil
-					if c then pcall(function() c:Disconnect() end) end
-				end
-			end
-		end
-		ctx.Library = nil
-		ctx.ThemeManager = nil
-		ctx.SaveManager = nil
-		ctx.Window = nil
 		if ENV.__FluffyCalamityCtx == ctx then
 			ENV.__FluffyCalamityCtx = nil
 		end

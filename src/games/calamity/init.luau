@@ -1,8 +1,7 @@
 -- Calamity. Runs its modules in load order; they share the ctx table.
 --
 -- The game code was ported from github.com/bevankeren/calamity @ 74861b9 (that repository has no license file).
--- Its logic is kept as it was. legacy-ui/library answers its Library / tab / groupbox / control calls with the hub's own pages,
--- cards, toggles and rows. Not drawn: key pickers (no-op), the Home template, themes, the window chrome.
+-- Its logic is kept as it was.
 -- Every game-dependent value (PlaceIds, GameId 10771959469, PlaceVersion 1328, remote and module names, animation and projectile
 -- catalogs) comes from that script, recorded there as verified on 2026-12-22.
 -- Settings are in ctx.store, saved to KyubiCalamity.json (runtime). Nothing starts by itself on a new run.
@@ -13,7 +12,6 @@ return {
             local ctx = { hub = hub }
             for _, load in ipairs({
                 require("./state"),
-                require("../../legacy-ui/library"),
                 require("./config"),
                 require("./lifecycle"),
                 require("./runtime"),
@@ -37,7 +35,6 @@ return {
                 require("./minigames"),
                 require("./world/modules"),
                 require("./world/art"),
-                require("./world/cursor"),
                 require("./world/staff-guard"),
                 require("./world/anti-afk"),
                 require("./world/status-hud"),
@@ -81,7 +78,7 @@ return {
                 require("./reroll"),
                 require("./live-options"),
                 require("./status"),
-                require("./options"),
+                require("./window"),
             }) do
                 load(ctx)
             end

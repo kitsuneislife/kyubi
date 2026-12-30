@@ -40,11 +40,9 @@ eq(plan({ FarmGoal = "raid" }), "raid quests")
 eq(plan({ FarmGoal = "boss", FarmFiller = "none" }), "boss")
 eq(plan({ FarmGoal = "custom" }), "custom")
 
--- the reroll goal has no service, so nothing offers it
-assert(model.hidden.reroll and not model.tabOf.FarmRerollReincarnate)
-for _, tab in model.tabs do
-	assert(tab.goal ~= "reroll", "a tab offers the reroll goal")
-end
+-- the consent to end a life sits with the Reroll goal and asks before it is turned on
+assert(not model.hidden.reroll and model.byId.FarmRerollReincarnate.risk)
+assert(model.tabOf.FarmRerollReincarnate == "Reroll")
 
 -- every goal on offer has a tab, and what a goal runs links to a tab that exists
 for _, goal in Settings.schema.byId.FarmGoal.options do

@@ -9,18 +9,11 @@ local function run(modules)
     for _, start in ipairs(modules) do start(hub) end
 end
 
--- getgenv().KyubiStopAt = "gui" or "settings" stops the load before that step, to bisect a problem in a game.
-local function stopBefore(step)
-    local env = getgenv and getgenv()
-    return env and env.KyubiStopAt == step
-end
-
 run({
     require("./core/env"),
     require("./core/replace-old-copy"),
     require("./core/log"),
     require("./core/config"),
-    require("./legacy-ui/theme"),
     require("./core/lifecycle"),
     require("./core/detect"),
     require("./core/input"),
@@ -28,18 +21,8 @@ run({
     require("./core/reload"),
 })
 
-if stopBefore("gui") then return end
-run({
-    require("./legacy-ui/window"),
-    require("./legacy-ui/icons"),
-    require("./legacy-ui/components"),
-    require("./legacy-ui/home"),
-})
-
-if stopBefore("settings") then return end
-run({ require("./legacy-ui/settings") })
+-- getgenv().KyubiStopAt = "game" stops the load here, to tell a problem of the hub from one of the game's part.
+local env = getgenv and getgenv()
+if env and env.KyubiStopAt == "game" then return end
 if hub.Config.Game == "calamity" then require("./games/calamity/init").start(hub) end
-run({
-    require("./core/unload"),
-    require("./legacy-ui/chrome"),
-})
+run({ require("./core/unload") })

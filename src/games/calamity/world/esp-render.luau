@@ -3,7 +3,6 @@ return function(ctx)
 	local scene = ctx.scene
 	local RunService = game:GetService("RunService")
 	local Workspace = game:GetService("Workspace")
-	local UserInputService = game:GetService("UserInputService")
 	local S = ctx.S
 	local isAliveEpoch = ctx.isAliveEpoch
 	local regConn = ctx.regConn
@@ -13,7 +12,6 @@ return function(ctx)
 	local PAL = scene.PAL
 	local KIND_TO_ICON = scene.KIND_TO_ICON
 	local applyMarkerRect = scene.applyMarkerRect
-	local ensureCursorOverlay = scene.ensureCursorOverlay
 	local ensureStatusHud = scene.ensureStatusHud
 	local formatWeapon = scene.formatWeapon
 	local activeQuestPins = scene.activeQuestPins
@@ -107,25 +105,6 @@ return function(ctx)
 	regConn(RunService.RenderStepped:Connect(function()
 		if not isAliveEpoch() then return end
 		ctx.elevateThread()
-
-		-- 0. Render Custom UI Mouse Pointer & Modal Mouse-Unlock whenever Fluffy UI is visible
-		do
-			local lib = ctx.Library
-			local mPos = UserInputService:GetMouseLocation()
-			local fullOpen = (lib ~= nil) and (lib.Toggled == true) and (lib.Minimized ~= true)
-			local pillHover = (lib ~= nil) and (lib.Minimized == true) and (S.ui.showIsland ~= false) and (mPos.Y <= 74)
-			if fullOpen or pillHover then
-				ensureCursorOverlay()
-				scene.cursorGui.Enabled = true
-				scene.cursorModalBtn.Visible = fullOpen
-				scene.cursorRoot.Position = UDim2.fromOffset(mPos.X, mPos.Y)
-				scene.cursorRoot.Visible = true
-			elseif scene.cursorGui then
-				scene.cursorModalBtn.Visible = false
-				scene.cursorRoot.Visible = false
-				scene.cursorGui.Enabled = false
-			end
-		end
 
 		local cam = Workspace.CurrentCamera
 		local myChar, myHrp = GameAdapter.getLocalCharacter()
