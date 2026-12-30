@@ -98,7 +98,6 @@ return function(ctx)
 		GuardStaff = staff,
 		GuardStaffAction = staff,
 		GuardPermaProtect = function(on) if not on then ctx.Movement.permaEvading = false end end,
-		UiHideName = function(on) ctx.applyHideName(on) end,
 		PerfLowPower = perf,
 		PerfFpsCap = perf,
 	}

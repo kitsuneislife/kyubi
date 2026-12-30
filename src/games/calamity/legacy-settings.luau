@@ -61,7 +61,6 @@ local FIELDS: { [string]: { string } } = {
 	GuardPermaProtect = { "guard", "permaProtect" },
 	GuardAntiAfk = { "guard", "antiAfk" },
 	UiAutoReexec = { "ui", "autoReexec" },
-	UiHideName = { "ui", "hideName" },
 	PerfLowPower = { "perf", "lowPower" },
 	PerfFpsCap = { "perf", "fpsCap" },
 }

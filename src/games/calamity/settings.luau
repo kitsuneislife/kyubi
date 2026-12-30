@@ -978,13 +978,6 @@ add({
 
 add({
 	{
-		id = "UiHideName",
-		type = "toggle",
-		default = false,
-		label = "Hide my name",
-		desc = "Your username is not shown in the menu.",
-	},
-	{
 		id = "PerfLowPower",
 		type = "toggle",
 		default = false,

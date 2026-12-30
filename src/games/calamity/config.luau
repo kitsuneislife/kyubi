@@ -149,7 +149,6 @@ return function(ctx)
 			fpsCap    = 0,
 		},
 		ui = {
-			hideName   = false,
 			autoReexec = false,
 		},
 	}

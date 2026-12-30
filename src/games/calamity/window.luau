@@ -12,9 +12,6 @@ return function(ctx)
 	local ParryEngine, Minigames = ctx.ParryEngine, ctx.Minigames
 	local Automation, Movement = ctx.Automation, ctx.Movement
 
-	-- The window shows no name; the setting stays for what does
-	function ctx.applyHideName(on) S.ui.hideName = on == true end
-
 	-- Closing the window closes everything, and closing everything closes the window
 	local scope = Scope.new("window", { cancel = task.cancel })
 	scope:add(function()
