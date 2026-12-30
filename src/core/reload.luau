@@ -6,7 +6,8 @@ return function(hub)
 
     -- Teleporting to another server destroys this script; queue_on_teleport re-runs the hub there.
     -- Needs a reload source: getgenv().KyubiHubReloadUrl (loadstring + HttpGet), the embedded source text,
-    -- or the hub saved as Config.ReloadFile in the executor workspace.
+    -- the hub saved as Config.ReloadFile in the executor workspace, or else the published file.
+    local PUBLISHED = "https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/calamity"
     function hub.findReloadLoader()
         if hub.loader ~= nil then return hub.loader or nil, hub.loaderNote end
         local okE, genv = pcall(getgenv)
@@ -57,8 +58,9 @@ return function(hub)
                 end
             end
         end
-        hub.loader, hub.loaderNote = false, "no reload source found (save the hub as " .. Config.ReloadFile .. " in the executor workspace, or set getgenv().KyubiHubReloadUrl)"
-        return nil, hub.loaderNote
+        -- Started by the README's line: nothing on disk says where the hub came from.
+        hub.loader, hub.loaderNote = string.format("loadstring(game:HttpGet(%q))()", PUBLISHED), "published file"
+        return hub.loader, hub.loaderNote
     end
 
     -- Reload after ANY teleport, whatever feature is on. Before, the hub queued its reload only inside one feature (when a teleport started), the Mentor fight and the Universal tab,

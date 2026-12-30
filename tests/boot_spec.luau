@@ -711,6 +711,15 @@ test("veil quest: without cursed energy the next quest gets its turn", function(
 	clean(s, "veil without energy")
 end)
 
+test("after a server change: the published file when no copy is on disk", function()
+	local s = booted()
+	local loader, note = s.ctx().hub.findReloadLoader()
+	assert(note == "published file", "reload from: " .. tostring(note))
+	assert(loader:find("kitsuneislife/kyubi/refs/heads/main/calamity", 1, true), loader)
+	assert(loadstring == nil or loadstring(loader), "does not compile")
+	clean(s, "reload source")
+end)
+
 test("a raid entrance with a similar id counts only when asked, and is logged", function()
 	local s = booted()
 	local ring = s.raidRing("pit")
