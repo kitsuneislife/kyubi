@@ -18,6 +18,7 @@ export type Target = {
 	position: Point,
 	velocity: Point?,
 	look: Point?,
+	aim: Point?, -- what to look straight at, height included; needs face = "target"
 	inside: boolean?, -- zone goals: the character is inside it
 	alive: boolean?, -- false ends the trip
 }
@@ -66,7 +67,7 @@ export type Path = { done: boolean, points: { Point }? }
 -- adapters/movement.luau in the game, a table in tests.
 export type Body = {
 	view: () -> View?, -- nil without a living character
-	move: (to: Point, speed: number, dt: number, face: Point?) -> Point, -- where it put us
+	move: (to: Point, speed: number, dt: number, face: Point?, straight: boolean?) -> Point, -- where it put us
 	hold: (at: Point) -> (), -- keeps the character there, against gravity
 	release: () -> (), -- soft landing
 	floorBelow: (at: Point) -> number?,
@@ -456,7 +457,7 @@ end
 local function facePoint(trip: Trip, at: Point, to: Point): Point?
 	local face = trip.goal.face or "path"
 	if face == "target" and trip.target then
-		return trip.target.position
+		return trip.target.aim or trip.target.position
 	elseif face == "path" and Route.flatDistance(at, to) > 0.5 then
 		return to
 	end
@@ -507,7 +508,8 @@ local function drive(self: Navigation, trip: Trip, view: View, now: number, dt: 
 	end
 	local canTurn = self._options.arbiter:isValid(trip.lease, "face")
 	local face = if canTurn then facePoint(trip, view.position, final) else nil
-	Progress.wrote(trip.progress, body.move(target, speed, dt, face))
+	local straight = face ~= nil and trip.goal.face == "target" and trip.target ~= nil and trip.target.aim ~= nil
+	Progress.wrote(trip.progress, body.move(target, speed, dt, face, straight))
 end
 
 local function snapshotOf(self: Navigation, trip: Trip, view: View, now: number, dt: number): TravelState.Snapshot

@@ -95,6 +95,31 @@ function Guard.adapt(threat: any, defState: any, guardMode: string, canGuard: bo
 	return threat, defState
 end
 
+-- The game ignores a guard raised during the character's own cast: behaviors named "...State", and
+-- PunchCharge (docs: game-automation C2, one author's log). An unknown name must never cost us the
+-- guard, so one that stays longer than a cast does not count. CriticalState can outlast its swing
+-- and nothing tells when it is done.
+local GUARD_IN_STATE = { SprintState = true, ReversedCursedState = true, CriticalState = true }
+local CAST_MAX_SEC = 3 -- chosen here; no cast in our notes is longer
+
+-- behaviors: by name, of our character. seen: kept by the caller, when each cast was first there.
+function Guard.isCasting(behaviors: { [string]: any }, seen: { [string]: number }, now: number): boolean
+	for name in seen do
+		if behaviors[name] == nil then
+			seen[name] = nil
+		end
+	end
+	local casting = false
+	for name in behaviors do
+		if name == "PunchCharge" or (string.match(name, "State$") and not GUARD_IN_STATE[name]) then
+			local since = seen[name] or now
+			seen[name] = since
+			casting = casting or now - since < CAST_MAX_SEC
+		end
+	end
+	return casting
+end
+
 export type DefenseContext = {
 	parryOn: boolean,
 	chanceFailed: boolean?, -- the Parry Chance roll of this threat already failed

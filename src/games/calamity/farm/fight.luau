@@ -20,6 +20,7 @@ return function(ctx)
 	local ASIDE_SEC, SPARE_SEC = 8, 30
 	local GAP_SEC = 0.5 -- something else had the character in between
 	local APPROACH_REACH = 20
+	local SPOT_REACH = 1 -- the trip follows the place all the time, so this only says when we are there
 	local CROWD_RADIUS, CROWD_EVERY = 14, 0.25
 	-- Out of the crowd so that it strings out, then back: a crowd that follows as one must still be fought
 	local CROWD_OUT_SEC, CROWD_CYCLE_SEC = 3, 8
@@ -28,7 +29,7 @@ return function(ctx)
 	}
 
 	-- What this tick is about; the hands read it
-	local at = { char = nil, hrp = nil, target = nil, root = nil, dt = 0, now = 0, defense = nil }
+	local at = { char = nil, hrp = nil, target = nil, root = nil, now = 0, defense = nil }
 	local bestHealth, lastDropAt, lastTickAt = math.huge, 0, 0
 	local crowd, crowdAt = {}, 0
 	local steppedOutAt = -math.huge
@@ -55,13 +56,17 @@ return function(ctx)
 		return crowd
 	end
 
-	local function driveTo(point, lift)
+	local function driveTo(point)
 		if RaidHelper.isActive() then point = RaidHelper.clampPos(point, at.now) end
 		-- The game sends whoever enters a safe zone in combat back
 		local zones = GameAdapter.SafeZone
 		if Movement.isLocalInCombat(at.char) and zones and zones.At and zones.At(point) then return end
-		Movement.setFarmDriving(true)
-		Movement.stepTowardPoint(at.char, at.hrp, point, S.move.tweenSpeed, at.dt, lift or 0, at.root.Position)
+		local spot = { position = point, aim = at.root.Position }
+		Movement.farmSpot({
+			kind = "near", key = "fight", label = "the enemy", reach = SPOT_REACH, height = 0, lift = 0, mode = "fly",
+			face = "target", speed = S.move.tweenSpeed,
+			find = function() return spot end,
+		})
 	end
 
 	local function aimCamera(where)
@@ -159,7 +164,7 @@ return function(ctx)
 	-- Attacks one enemy for this tick. Returns false when it is no longer worth it
 	function farm.engageEnemy(myChar, myHrp, target, root, health, maxHealth, dt, now)
 		local limits = AC_LIMITS.automation
-		at.char, at.hrp, at.target, at.root, at.dt, at.now = myChar, myHrp, target, root, dt, now
+		at.char, at.hrp, at.target, at.root, at.now = myChar, myHrp, target, root, now
 		farm.stopChargingCe()
 
 		if not ids[target] then

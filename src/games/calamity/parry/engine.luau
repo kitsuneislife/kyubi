@@ -25,6 +25,12 @@ return function(ctx)
 	-- ========================================================================
 	-- PER-FRAME EVALUATION & EXECUTION LOOP
 	-- ========================================================================
+	local function isFromNpc(attacker)
+		if not attacker then return false end
+		local kind = ParryEngine.classifyEntity(attacker)
+		return kind == "curse" or kind == "npc" or kind == "shikigami"
+	end
+
 	local function executeDefense(action, candidate, defState, fallbackNote, pingCompSec, windowSec, effParryWin, now)
 		local ref = candidate.ref
 		if not ref.chanceChecked then
@@ -528,7 +534,9 @@ return function(ctx)
 			for i = 1, #candidates do
 				local bestCandidate = candidates[i]
 				local ref = bestCandidate.ref
-				local threat, usable = Guard.adapt(ref, defState, profile.guard, profile.canGuard)
+				-- During our own cast: dodge, or guard once it ends. Against players nothing changes
+				local canGuard = profile.canGuard and not (defState.casting and isFromNpc(ref.attacker))
+				local threat, usable = Guard.adapt(ref, defState, profile.guard, canGuard)
 				local action, fallbackNote = ParryEngine.chooseAction(threat, usable, S.parry, bestCandidate.eta, effParryWin)
 				-- Verified live v1328 (facingRule = "front_cone"): holding F while facing away takes full unblocked damage;
 				-- if the threat origin is outside our front guard cone and Dodge is available, route cleanly to Dodge.

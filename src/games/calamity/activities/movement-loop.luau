@@ -36,6 +36,16 @@ return function(ctx)
 		return status, text
 	end
 
+	-- A place next to an enemy. A fight cannot wait out retries, so a failed trip starts again at once.
+	function Movement.farmSpot(goal)
+		local lease = arbiter:claim({
+			owner = "Farm", rung = Ladder.ACTIVITY, need = { "move" }, want = { "face", "collide" }, reason = "the farm is moving",
+		})
+		if not lease then return end
+		if navigation:poll(navigation:go(lease, goal)).status == "failed" then navigation:stop("Farm") end
+		Movement.farmDriving = true
+	end
+
 	ctx.regConn(RunService.PreSimulation:Connect(function()
 		if not isAliveEpoch() then return end
 		local ch, hrp = GameAdapter.getLocalCharacter()

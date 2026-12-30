@@ -311,7 +311,8 @@ return function(ctx)
 		}
 	end
 
-	function body.move(to, speed, dt, face)
+	-- straight: look right at `face` now, up or down too, as a fight needs; else turn flat and gradually
+	function body.move(to, speed, dt, face, straight)
 		local ch, hrp = GameAdapter.getLocalCharacter()
 		if not ch or not hrp then return to end
 		local goal = Vector3.new(to.X, math.max(to.Y, AC_LIMITS.automation.voidFloorY), to.Z)
@@ -320,6 +321,8 @@ return function(ctx)
 		local rotation = hrp.CFrame.Rotation
 		if threat and (threat - nextPos).Magnitude > 0.25 then
 			rotation = CFrame.lookAt(nextPos, threat).Rotation
+		elseif straight and (face - nextPos).Magnitude > 0.25 then
+			rotation = CFrame.lookAt(nextPos, face).Rotation
 		elseif face then
 			local flat = Vector3.new(face.X - nextPos.X, 0, face.Z - nextPos.Z)
 			if flat.Magnitude > 0.25 then

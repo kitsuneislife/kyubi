@@ -73,6 +73,121 @@ local function raid(foeAt)
 	return s, foe
 end
 
+-- The boss farm on, at level 50, with bosses in the journal: { key = { at, paid seconds } }
+local function bossFarm(bosses)
+	local s = booted()
+	s.attribute("Level", 50)
+	local names = {}
+	for key, boss in bosses do
+		local name = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
+		table.insert(s.ctx().scene.JournalMod.Bosses, { Key = key, Name = name, Kind = "WorldBoss" })
+		s.world.data.bossWhere[key] = boss.at
+		if boss.paid then
+			s.attribute("BossPaid_" .. key, s.world.workspace:GetServerTimeNow() + boss.paid)
+		end
+		names[name] = true
+	end
+	s.ctx().S.farm.bossTargets = names
+	s.toggle("FarmAutoBoss", true)
+	return s
+end
+
+test("goes to the boss with the full reward, and says why", function()
+	local s = bossFarm({
+		choso = { at = Vector3.new(-2600, 3, 3000), paid = 600 },
+		jogo = { at = Vector3.new(-1500, 3, 3000) },
+		yuta = { at = Vector3.new(-2700, 3, 3000) },
+	})
+	s.advance(2)
+	assert(s.status():find("^Going to Jogo, %d+ studs") and s.status():find("full reward", 1, true), s.status())
+	local rows = table.concat(s.ctx().farm.bossBoard(s.world.character, s.position(), now(s)), "\n")
+	assert(rows:find("Choso: reward in", 1, true), rows)
+	assert(rows:find("Yuta: level 55 advised, you are 50", 1, true), rows)
+	-- Nobody opens the gate: this boss is set aside, and the farm says so instead of standing there
+	s.advance(60, function() return s.status():find("could not start it", 1, true) ~= nil end)
+	assert(s.status():find("Jogo: could not start it", 1, true), s.status())
+	clean(s)
+end)
+
+test("a live boss obeys the reward, the level and the mammoth switch", function()
+	local function fights(name: string, setup: (any) -> ()?, attrs: any?): boolean
+		local s = bossFarm({ choso = { at = Vector3.new(-9000, 3, 3000), paid = if name == "Choso" then 600 else nil } })
+		s.ctx().S.farm.bossTargets.Yuta = true
+		if setup then
+			setup(s)
+		end
+		s.enemy({ name = name, at = s.position() + Vector3.new(6, 0, 0), boss = attrs == nil, attrs = attrs })
+		s.advance(3)
+		clean(s)
+		return punches(s) > 0
+	end
+	assert(not fights("Choso"), "fought without the full reward")
+	assert(fights("Choso", function(s) s.ctx().store:set("FarmBossSkipRewardCd", false) end), "the reward switch does nothing")
+	assert(not fights("Yuta"), "fought above its level")
+	assert(fights("Yuta", function(s) s.ctx().store:set("FarmBossAboveLevel", true) end), "the level switch does nothing")
+	assert(not fights("Curse_Spider", nil, { Mammoth = true }), "fought a mammoth nobody chose")
+	assert(fights("Curse_Spider", function(s) s.ctx().store:set("FarmMammoths", true) end, { Mammoth = true }), "no mammoths")
+end)
+
+test("does not leave a boss fight that shows no boss for a moment", function()
+	local s = bossFarm({ jogo = { at = Vector3.new(-1500, 3, 3000) } })
+	s.tree.setAttr(s.world.character, "InBossFight", "choso")
+	local from = s.position()
+	s.advance(8)
+	assert((s.position() - from).Magnitude < 5, "left the fight: " .. s.status())
+	s.advance(8)
+	assert(s.status():find("Going to Jogo", 1, true), "waits without end: " .. s.status())
+	clean(s)
+end)
+
+test("waiting for a call fights back when hit", function()
+	for _, queued in { false, true } do
+		local s = booted()
+		if queued then
+			s.toggle("FarmEnabled", true)
+			s.option("FarmPriority1", "Phone Jobs")
+			for i = 2, 5 do s.option("FarmPriority" .. i, "None") end
+		else
+			s.toggle("FarmAutoPhoneJobs", true)
+		end
+		s.attribute("PhoneState", "waiting")
+		s.advance(3)
+		s.enemy({ at = s.position() + Vector3.new(6, 0, 0) })
+		inCombat(s, true)
+		local since = now(s)
+		for i = 1, 3 do
+			myHealth(s, 100 - 8 * i)
+			s.advance(5)
+		end
+		assert(punches(s, since) > 0, "stood still while hit, queued " .. tostring(queued))
+		clean(s)
+	end
+end)
+
+test("a veil needs no more energy than the character can hold", function()
+	local s = booted()
+	s.attribute("MaxCursedEnergy", 30)
+	s.attribute("CursedEnergy", 30)
+	local at = s.position()
+	s.attribute("QuestBook", ('{"q":[{"id":"v","s":1,"k":"veil","ti":"Veil","p":{"a":[%.1f,%.1f,%.1f],"n":"there"},"rows":[]}],"o":[],"t":"v"}'):format(at.X, at.Y, at.Z))
+	s.toggle("FarmAutoClanQuests", true)
+	s.advance(15)
+	assert(not s.status():find("Charging CE", 1, true), s.status())
+	clean(s)
+end)
+
+test("a job enemy that left its place is still found", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	local place = Vector3.new(-2900, 3, 3000)
+	s.startJob({ { kind = "curse", at = place } })
+	s.enemy({ at = place + Vector3.new(130, 0, 0) })
+	local since = now(s)
+	s.advance(90, function() return punches(s, since) > 0 end)
+	assert(punches(s, since) > 0, s.status())
+	clean(s)
+end)
+
 test("a long trip to the enemy is not time without damage", function()
 	local s = booted()
 	s.toggle("FarmAutoPhoneJobs", true)
@@ -106,6 +221,23 @@ test("a retreat is not time without damage", function()
 	s.advance(5)
 	assert(punches(s, back) > 3, "did not come back: " .. s.status())
 	clean(s)
+end)
+
+test("keeps its place by a walking enemy and looks straight at it", function()
+	for _, style in { "Stay Below", "Stay Behind", "Hover Above" } do
+		local s, foe = raid()
+		s.ctx().S.farm.style = style
+		s.advance(3)
+		watch(s, 4, function()
+			s.tree.set(foe.root, "CFrame", Scenario.CFrame.new(foe.root.Position + Vector3.new(-1, 0, 0)))
+			s.advance(0.05)
+			local away = foe.root.Position - s.position()
+			assert(math.abs(away.Magnitude - 5) < 0.2, style .. ": stands at " .. away.Magnitude)
+			assert(s.world.root.CFrame.LookVector:Dot(away.Unit) > 0.99, style .. ": looks elsewhere")
+		end)
+		assert(punches(s) > 10, style .. ": did not fight")
+		clean(s)
+	end
 end)
 
 test("stays out of a danger zone until it ends", function()
@@ -327,6 +459,35 @@ test("ends a block the server forgot, but never the player's own", function()
 	assert(sent >= 3 and sent <= 4, "sent " .. sent)
 	assert(strays(true, true) == 0, "fought the player's key")
 	assert(strays(false, false) == 0, "not farming: the player may hold it")
+end)
+
+test("during its own cast it dodges, or guards when the cast is over", function()
+	local function attacked(dashReady: boolean): (number, number, number)
+		local s = booted()
+		s.toggle("ParryEnabled", true)
+		local foe = s.enemy({ at = s.position() + Vector3.new(0, 0, -5) })
+		s.advance(1)
+		s.world.data.cooldowns.Dash = not dashReady or nil
+		s.world.data.behaviors.RushState = {}
+		local start = now(s)
+		s.ctx().ParryEngine.activeThreats.test = {
+			id = "test", attacker = foe.model, attName = "Harness Curse", src = "Test", hitTime = start + 0.5, bornAt = start,
+			reach = 20, width = 20, shape = "circle", resp = "parry", lockedOnMe = true, channel = "ANIM",
+		}
+		s.advance(0.42)
+		local during = blockCalls(s, "VirtualKeys", true, start)
+		local dodges = #s.called("EntityPacket.Input", "Dash", start)
+		s.world.data.behaviors.RushState = nil
+		s.advance(0.1)
+		clean(s)
+		return during, blockCalls(s, "VirtualKeys", true, start), dodges
+	end
+	local during, after, dodges = attacked(true)
+	assert(during == 0, "raised a guard the game ignores")
+	assert(dodges > 0, "did not dodge")
+	during, after = attacked(false)
+	assert(during == 0, "raised a guard the game ignores")
+	assert(after == 1, "did not guard after the cast: " .. after)
 end)
 
 test("a held key is let go when nobody renews it, and before a guard", function()
