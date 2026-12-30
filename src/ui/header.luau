@@ -15,10 +15,11 @@ function Header.title(ctx: any, parent: any, actions: Actions): (any, () -> ())
 	local bar = Make.new("Frame", { Name = "Title", Active = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, size.title), Parent = parent })
 	local names = Make.new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -260, 1, 0), Parent = bar })
 	Make.list(names, 8, { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center })
-	local function word(text: string, style: Make.Style, order: number)
-		Make.text(names, text, style, { LayoutOrder = order, Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, TextWrapped = false })
+	local logo = Make.new("ImageLabel", { Name = "Logo", BackgroundTransparency = 1, Size = UDim2.fromOffset(32, 32), Visible = false, Parent = names })
+	local function word(text: string, style: Make.Style, order: number): any
+		return Make.text(names, text, style, { LayoutOrder = order, Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, TextWrapped = false })
 	end
-	word("kyubi", { size = 14, weight = "Bold" }, 1)
+	local name = word("kyubi", { size = 14, weight = "Bold" }, 1)
 	word(ctx.game, { size = 13, color = "mute" }, 2)
 	word(ctx.version, { size = 12, color = "hint" }, 3)
 	local wide, high = if ctx.touch then 44 else 30, if ctx.touch then 34 else 26
@@ -40,6 +41,9 @@ function Header.title(ctx: any, parent: any, actions: Actions): (any, () -> ())
 	})
 	Make.rule(parent, { Position = UDim2.fromOffset(0, size.title - 1), ZIndex = 2 })
 	return bar, function()
+		logo.Visible = ctx.logo ~= nil
+		logo.Image = ctx.logo or ""
+		name.Visible = ctx.logo == nil -- the picture stands for the name
 		local key = ctx:menu("UiHideKey", Schema.NO_KEY)
 		hint.Text = if ctx.touch or key == Schema.NO_KEY then "" else Format.key(key) .. " hides this"
 	end
