@@ -80,6 +80,7 @@ return {
                 require("./side-quests"),
                 require("./reroll"),
                 require("./live-options"),
+                require("./status"),
                 require("./options"),
             }) do
                 load(ctx)
