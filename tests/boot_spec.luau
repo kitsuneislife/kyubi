@@ -381,6 +381,27 @@ test("phone job: goes to the pin and fights what is there", function()
 	clean(s, "job")
 end)
 
+-- Trips ------------------------------------------------------------------------------------------------
+test("low health: the safe pocket holds the character under the ground", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.toggle("FarmLowHpSafe", true)
+	s.advance(3)
+	local pin = Vector3.new(-2900, 3, 3000)
+	s.startJob({ { kind = "curse", at = pin } })
+	s.enemy({ at = pin })
+	s.advance(5)
+	s.world.data.behaviors.InCombat = { Tags = {}, LifeTime = 60 }
+	s.hurt({ humanoid = s.world.humanoid }, 12)
+	s.advance(12) -- longer than the 8 s an area gets to load
+	assert(s.position().Y < 0, "is at " .. tostring(s.position()) .. ": " .. s.status())
+	for _ = 1, 60 do
+		s.advance(0.1)
+		assert(s.ctx().navigation:isDriving(), "nothing holds the character: " .. s.status())
+	end
+	clean(s, "pocket")
+end)
+
 -- Settings ----------------------------------------------------------------------------------------------
 test("a new run restores settings, and starts nothing", function()
 	local s = booted()

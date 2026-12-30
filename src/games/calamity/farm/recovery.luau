@@ -37,7 +37,9 @@ return function(ctx)
 			spot = RaidHelper.clampPos(spot, frame.now)
 		end
 		return {
-			kind = "point", key = "pocket", label = "a safe spot", at = spot,
+			-- "near" holds the position after arriving, and `find` says it is loaded: there is no ground here
+			kind = "near", key = "pocket", label = "a safe spot", at = spot,
+			find = function() return { position = spot } end,
 			reach = ARRIVE, height = 0, lift = 0, speed = POCKET_SPEED, mode = "fly", face = "keep",
 		}
 	end

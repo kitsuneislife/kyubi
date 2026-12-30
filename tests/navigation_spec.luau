@@ -50,7 +50,9 @@ local function newWorld(): any
 			world.highest = math.max(world.highest, world.at.Y)
 			return world.at
 		end,
-		hold = function() end,
+		hold = function(at)
+			world.at = at or world.at
+		end,
 		release = function()
 			world.released += 1
 		end,
@@ -82,6 +84,14 @@ local function newWorld(): any
 	world.nav = Navigation.new({ clock = clock, arbiter = world.arbiter, body = body })
 	world.clock = clock
 
+	-- Gravity, as a steady sinking down to the floor.
+	function world.fall()
+		if world.sink then
+			local lowest = if world.floor then world.floor + 3 else -math.huge
+			local y = math.max(world.at.Y - world.sink * FRAME, math.min(world.at.Y, lowest))
+			world.at = Route.point(world.at.X, y, world.at.Z)
+		end
+	end
 	function world.claim(owner: string?, rung: number?)
 		return world.arbiter:claim({
 			owner = owner or "Farm", rung = rung or 8, need = { "move" }, want = { "face", "collide" },
@@ -95,6 +105,7 @@ local function newWorld(): any
 		while world.now - started < seconds do
 			world.now += FRAME
 			world.arbiter:step()
+			world.fall()
 			if before then
 				before()
 			end
@@ -391,6 +402,22 @@ test("an errand retries after 2, 5 and 15 s, then leaves the goal aside", functi
 	eq(world.arbiter:holderOf("move").owner, "Farm")
 	errand:stop()
 	eq(world.arbiter:holderOf("move"), nil)
+end)
+
+test("a pocket under the ground holds the character, with or without a floor below", function()
+	for _, floor in { -60, false } :: { any } do
+		local world = newWorld()
+		world.floor, world.sink = floor or nil, 40
+		local spot = Route.point(24, -11, 0)
+		local goal = {
+			kind = "near", key = "pocket", label = "a safe spot", at = spot, reach = 2.5, height = 0, lift = 0,
+			mode = "fly", find = function() return { position = spot } end,
+		}
+		eq(world.run(goal, 5, is("arrived")).status, "arrived")
+		eq(world.run(goal, 20).status, "arrived")
+		eq(world.nav:isDriving("Farm"), true, "driving")
+		eq(Route.distance(world.at, spot) < 2.5, true, "in the pocket")
+	end
 end)
 
 print(("navigation_spec: %d passed, %d failed"):format(passed, failed))
