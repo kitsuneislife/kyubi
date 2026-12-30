@@ -88,6 +88,9 @@ end
 function Scope.add<T>(self: Scope, item: T, method: string?): T
 	local value: any = item
 	local name = method or findMethod(value)
+	if method and value[method] == nil then
+		error(`{self._name}: a {typeof(value)} has no {method}`, 2) -- now, not at the unload
+	end
 	if name then
 		self:_push(function()
 			value[name](value)

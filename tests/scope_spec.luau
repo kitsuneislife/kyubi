@@ -179,6 +179,12 @@ test("a failing onError does not stop the cleanup", function()
 	eq(log[1], "a")
 end)
 
+test("a cleanup method that does not exist is refused at once", function()
+	local scope = Scope.new("hub")
+	eq(pcall(scope.add, scope, {}, "Destory"), false)
+	eq(pcall(scope.add, scope, {}, "Destroy"), false)
+end)
+
 print(string.format("scope_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("scope_spec failed", 0)
