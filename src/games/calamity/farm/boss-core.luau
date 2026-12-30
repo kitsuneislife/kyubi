@@ -107,12 +107,27 @@ return function(ctx)
 		if now - c.since[best] > c.giveUpSec then
 			c.skipUntil[best] = now + 60
 			c.since[best] = nil
+			c.active = false
+			Movement.setFarmDriving(false)
 			return false
 		end
 		c.active = true
 		dismountUnderneathIfNeeded(myChar, myHrp)
-		Movement.setFarmDriving(true)
-		Movement.stepTowardPoint(myChar, myHrp, bestPos + Vector3.new(0, 1.0, 0), S.move.tweenSpeed, dt, 0)
+		-- "near" stays on it until it is collected
+		local travel, text = Movement.farmTravel({
+			kind = "near", key = "boss core", label = "the boss core", at = bestPos, reach = 2, height = 1, lift = 0,
+			speed = S.move.tweenSpeed,
+			find = function() return if best.Parent then { position = best.Position } else nil end,
+		})
+		if travel == "paused" or travel == "waiting" then
+			Automation.status = text
+			return true
+		elseif travel == "aside" then
+			c.skipUntil[best] = now + 60
+			c.active = false
+			Movement.setFarmDriving(false)
+			return false
+		end
 		local sealPrompt = c.promptOf[best]
 		if sealPrompt then
 			if bestDist <= math.min(tonumber(sealPrompt.MaxActivationDistance) or 10, 9) and (now - c.lastPrompt) >= 0.6 and type(fireproximityprompt) == "function" then
