@@ -174,6 +174,22 @@ for name, opts in { pc = {}, phone = PHONE } :: { [string]: any } do
 	end)
 end
 
+test("a narrow PC window has one column, so number rows keep room for their names", function()
+	for _, case in {
+		{ opts = {}, single = false },
+		{ opts = { screen = Vector2.new(850, 600) }, single = false },
+		{ opts = { screen = Vector2.new(800, 500) }, single = true },
+		{ opts = { screen = Vector2.new(720, 500) }, single = true }, -- a window of 688
+		{ opts = PHONE, single = false }, -- no slider beside the name
+	} do
+		local s = open(case.opts)
+		local single = false
+		for _, child in s.named("Columns"):GetChildren() do
+			single = single or child:IsA("UIListLayout")
+		end
+		eq(single, case.single, tostring(s.tree.screen))
+	end
+end)
 test("a set stays open, and All and None work", function()
 	local s = open({})
 	s.goal("boss")
