@@ -1,0 +1,439 @@
+-- Boots the whole built bundle in the fake Roblox of tests/harness and shakes it.
+-- Run: build/build.sh && tests/harness/pack.sh && luau tests/boot_spec.luau
+-- Replay one random sequence: luau tests/boot_spec.luau -a <seed>
+-- These scenarios test our logic, not the real game: no physics, no server, scripted answers.
+local Scenario = require("./harness/scenario")
+
+local Vector3 = Scenario.Vector3
+local onlySeed = tonumber((...))
+local SEEDS, ACTIONS = 12, 80
+
+local passed, failed, known = 0, 0, 0
+local function test(name: string, fn: () -> ())
+	if onlySeed then
+		return
+	end
+	local ok, err = pcall(fn)
+	if ok then
+		passed += 1
+	else
+		failed += 1
+		print("FAIL " .. name .. ": " .. tostring(err))
+	end
+end
+-- A bug that is there today: must fail, and with this message. When it is fixed this test fails
+-- until known() is turned into test().
+local function knownBug(name: string, reason: string, message: string, fn: () -> ())
+	if onlySeed then
+		return
+	end
+	local ok, err = pcall(fn)
+	if ok then
+		failed += 1
+		print("FAIL " .. name .. ": passes now, so the bug is fixed: turn knownBug() into test() here")
+	elseif not string.find(tostring(err), message, 1, true) then
+		failed += 1
+		print("FAIL " .. name .. ": expected the known failure '" .. message .. "', got: " .. tostring(err))
+	else
+		known += 1
+		print("known bug: " .. name .. ": " .. reason)
+	end
+end
+
+-- Known bugs that every scenario meets; each has its own knownBug() below.
+local KNOWN_UNKNOWN = { ["global JournalMod"] = true }
+local OVERLAYS = { "CalamityThreatHud", "CalamityChamsFolder", "CalamityEspOverlay", "CalamityQuestOverlay", "CalamityQuestWorld" }
+local LIGHTING = { "property: Lighting." }
+local LOOPS = { "task.wait(AntiAfk.BackupInterval)" }
+local KNOWN_LEFTOVER = {}
+for _, parts in { OVERLAYS, LIGHTING, LOOPS } do
+	table.move(parts, 1, #parts, #KNOWN_LEFTOVER + 1, KNOWN_LEFTOVER)
+end
+
+local function clean(s, what: string)
+	local e = s.world.sched.errors[1]
+	if e then
+		error(what .. ": " .. #s.world.sched.errors .. " errors, first: " .. e.message .. "\n" .. e.trace, 2)
+	end
+	for name, where in s.world.unknown do
+		if not KNOWN_UNKNOWN[name] then
+			error(what .. ": the bundle used something the fake does not have: " .. name .. " at " .. where, 2)
+		end
+	end
+	if #s.world.warnings > 0 then
+		error(what .. ": warned: " .. s.world.warnings[1], 2)
+	end
+end
+local function booted(opts)
+	local s = Scenario.boot(opts)
+	local problem = s.bootProblem()
+	if problem then
+		error("did not boot: " .. problem, 2)
+	end
+	return s
+end
+local function everything(s, on: boolean)
+	for _, id in s.toggles() do
+		s.toggle(id, on)
+		s.advance(0.1)
+	end
+end
+-- Only the Roblox server list may be asked for anything (standards PRV-3).
+local function onlyRoblox(s)
+	for _, call in s.world.http do
+		if not string.find(call.url, "^https://games%.roblox%.com/v1/games/%d+/servers/Public%?") then
+			error("outside request: " .. call.url, 2)
+		end
+	end
+end
+local function newLeftovers(s, kinds)
+	for _, line in s.leftovers() do
+		local isKnown = false
+		for _, part in kinds do
+			isKnown = isKnown or string.find(line, part, 1, true) ~= nil
+		end
+		if not isKnown then
+			error("left behind: " .. line, 2)
+		end
+	end
+end
+
+test("the fake fails loudly on what it does not know", function()
+	local s = booted()
+	local env = s.world.env
+	for name, use in
+		{
+			["Workspace.NoSuchThing"] = function()
+				return env.workspace.NoSuchThing
+			end,
+			noSuchGlobal = function()
+				return env.noSuchGlobal
+			end,
+			noSuchFunction = function()
+				return env.task.noSuchFunction
+			end,
+		}
+	do
+		local ok, err = pcall(use)
+		local word = string.match(name, "%a+$") :: string
+		assert(not ok and string.find(tostring(err), word, 1, true), name .. " was let through")
+	end
+end)
+
+test("boots", function()
+	local s = booted()
+	s.advance(10)
+	clean(s, "idle")
+	assert(#s.toggles() > 30, "only " .. #s.toggles() .. " toggles")
+	assert(#s.world.http == 0, "a request while idle")
+	assert(#s.world.path == 0, "moved the character while idle")
+end)
+
+test("each toggle on and off", function()
+	local s = booted()
+	s.enemy({ at = Vector3.new(60, 3, 0) })
+	for _, id in s.toggles() do
+		s.toggle(id, true)
+		s.advance(1.5)
+		s.toggle(id, false)
+		s.advance(0.5)
+		clean(s, id)
+	end
+	onlyRoblox(s)
+end)
+
+test("everything on at once", function()
+	local s = booted()
+	s.enemy({ at = Vector3.new(60, 3, 0) })
+	everything(s, true)
+	s.advance(60)
+	everything(s, false)
+	s.advance(2)
+	clean(s, "everything on")
+	onlyRoblox(s)
+	local moves = #s.world.path
+	s.advance(5)
+	assert(#s.world.path == moves, "still moving the character with everything off")
+end)
+
+test("a staff member joins: only the Roblox server list is asked", function()
+	local s = booted()
+	s.toggle("GuardStaff", true)
+	s.option("GuardStaffAction", "Hop")
+	s.advance(2)
+	local tree = s.tree
+	local staff = tree.make("Player", { Name = "HarnessStaff", UserId = 2 })
+	tree.data(staff).rank = 255
+	tree.set(staff, "Parent", s.world.services.Players)
+	tree.fire(s.world.services.Players, "PlayerAdded", staff)
+	s.advance(20)
+	clean(s, "staff")
+	assert(#s.world.http > 0, "the server list was never asked, so this test checks nothing")
+	onlyRoblox(s)
+end)
+
+-- Random play --------------------------------------------------------------------------------
+local function randomPlay(seed: number)
+	local s = booted({ seed = seed })
+	local rng = seed
+	local function pick(n: number): number -- own generator: math.random belongs to the bundle
+		rng = (rng * 48271) % 2147483647
+		return rng % n + 1
+	end
+	pick(1)
+	local ids, foes, log = s.toggles(), {}, {}
+	local raid, job, dead = false, false, false
+	local function act()
+		local n = pick(20)
+		if n <= 13 then
+			local id = ids[pick(#ids)]
+			local on = pick(3) > 1
+			table.insert(log, id .. (if on then "+" else "-"))
+			s.toggle(id, on)
+		elseif n <= 15 then
+			local at = s.position()
+			table.insert(log, "enemy")
+			table.insert(foes, s.enemy({ at = Vector3.new(at.X + pick(80) - 40, 3, at.Z + pick(80) - 40), boss = pick(4) == 1, owned = pick(3) == 1 }))
+		elseif n == 16 and #foes > 0 then
+			table.insert(log, "kill")
+			local foe = table.remove(foes, pick(#foes))
+			s.hurt(foe, 0)
+			s.advance(0.5)
+			s.remove(foe)
+		elseif n == 17 then
+			table.insert(log, if dead then "respawn" else "die")
+			if dead then
+				s.respawn()
+			else
+				s.die()
+			end
+			dead = not dead
+		elseif n == 18 and not job and not dead then
+			table.insert(log, "raid")
+			if raid then
+				s.endRaid(if pick(2) == 1 then "won" else "lost")
+			else
+				s.startRaid("pit")
+				table.insert(foes, s.raidFoe("pit", Vector3.new(20, 3, 0)))
+			end
+			raid = not raid
+		elseif n == 19 and not raid and not dead then
+			table.insert(log, "job")
+			if job then
+				s.endJob()
+			else
+				s.startJob({ { kind = "curse", at = Vector3.new(-2900, 3, 3000) } })
+			end
+			job = not job
+		end
+		s.advance(pick(20) / 10)
+	end
+	local ok, err = pcall(function()
+		for _ = 1, ACTIONS do
+			act()
+			clean(s, "playing")
+		end
+		s.unload()
+		s.unload()
+		s.advance(10)
+		clean(s, "after unload")
+		onlyRoblox(s)
+		newLeftovers(s, KNOWN_LEFTOVER)
+	end)
+	if not ok then
+		error("seed " .. seed .. ": " .. tostring(err) .. "\nactions: " .. table.concat(log, " "), 0)
+	end
+end
+if onlySeed then
+	randomPlay(onlySeed)
+	print("seed " .. onlySeed .. " passes")
+	return
+end
+local firstSeed = os.time() % 100000
+print("random play: seeds " .. firstSeed .. " to " .. firstSeed + SEEDS - 1)
+for seed = firstSeed, firstSeed + SEEDS - 1 do
+	test("random play", function()
+		randomPlay(seed)
+	end)
+end
+
+test("death and respawn with everything on", function()
+	local s = booted()
+	everything(s, true)
+	for i = 1, 3 do
+		s.enemy({ at = s.position() + Vector3.new(30, 0, 0) })
+		s.advance(4)
+		s.die()
+		s.advance(if i == 2 then 0.1 else 5)
+		s.respawn()
+		s.advance(4)
+		clean(s, "life " .. i)
+	end
+	local before = #s.world.path
+	s.advance(20)
+	assert(#s.world.path > before, "does nothing after the respawn")
+end)
+
+for _, mode in { "refuse", "silent", "error" } do
+	test("every remote: " .. mode, function()
+		local s = booted({ remotes = mode })
+		s.raidRing("pit")
+		s.attribute("InvestmentPoints", 9)
+		s.attribute("Hunger", 10)
+		s.attribute("PhoneState", "waiting")
+		s.enemy({ at = Vector3.new(60, 3, 0) })
+		everything(s, true)
+		s.advance(40)
+		clean(s, mode)
+		everything(s, false)
+		s.unload()
+		s.advance(10)
+		clean(s, mode .. ", unloaded")
+	end)
+end
+
+-- What a game update can take away ------------------------------------------------------------------
+local function survives(name: string, opts, removed: { string })
+	test(name, function()
+		local s = booted(opts)
+		s.enemy({ at = Vector3.new(60, 3, 0) })
+		everything(s, true)
+		s.advance(8)
+		s.unload()
+		for _, word in removed do -- asking for what we took away is not the fake's gap, but must be caught
+			for what in s.world.unknown do
+				if string.find(what, word, 1, true) then
+					s.world.unknown[what] = nil
+				end
+			end
+		end
+		clean(s, name)
+	end)
+end
+do
+	local paths = {}
+	for _, entry in Scenario.boot().world.modules do
+		table.insert(paths, entry.path)
+	end
+	table.sort(paths)
+	for _, path in paths do
+		survives("without the module " .. path, { without = { path } }, { string.match(path, "[^.]+$") :: string })
+		survives("the module " .. path .. " throws", { broken = { [path] = true } }, {})
+	end
+	for _, path in
+		{
+			"Titan", "Titan.Remotes", "Networking", "Entity", "Utilities", "Utilities.Visuals", "Utilities.Common",
+			"Workspace.World", "Workspace.World.Entities", "Workspace.World.Missions", "Workspace.World.Interactables",
+			"Workspace.Map", "Workspace.Locations",
+		}
+	do
+		if path ~= "Workspace.World" and path ~= "Workspace.World.Entities" then
+			survives("without " .. path, { without = { path } }, { string.match(path, "[^.]+$") :: string })
+		end
+	end
+end
+
+-- Unload ------------------------------------------------------------------------------------------------
+local function unloaded()
+	local s = booted()
+	s.enemy({ at = Vector3.new(60, 3, 0) })
+	everything(s, true)
+	s.advance(10)
+	s.unload()
+	s.unload()
+	s.advance(10)
+	clean(s, "unload")
+	return s
+end
+test("unload twice leaves nothing new behind", function()
+	newLeftovers(unloaded(), KNOWN_LEFTOVER)
+end)
+local function without(parts: { string })
+	for _, line in unloaded().leftovers() do
+		for _, part in parts do
+			if string.find(line, part, 1, true) then
+				error("left behind: " .. line, 2)
+			end
+		end
+	end
+end
+test("executing again replaces the running copy", function()
+	local s = booted()
+	local first = s.ctx()
+	everything(s, true)
+	s.advance(3)
+	s.execute()
+	clean(s, "second run")
+	assert(s.ctx() ~= first and first.Unloaded, "the first copy still runs")
+	assert(#s.toggles() > 30, "the second copy did not start")
+	s.unload()
+	s.advance(10)
+	newLeftovers(s, KNOWN_LEFTOVER)
+end)
+
+-- Situations --------------------------------------------------------------------------------------------
+test("raid: goes to the ring, starts, fights, votes to skip", function()
+	local s = booted()
+	s.raidRing("pit")
+	s.toggle("FarmAutoRaid", true)
+	s.toggle("FarmRaidAutoSkip", true)
+	s.advance(10)
+	assert(#s.called("Raids", "Grade") > 0 and #s.called("Raids", "Start") > 0, "never started: " .. s.status())
+	s.startRaid("pit")
+	local foe = s.raidFoe("pit", Vector3.new(20, 3, 0))
+	s.advance(5)
+	assert(#s.called("VirtualKeys", "M1") > 5, "did not fight: " .. s.status())
+	s.hurt(foe, 0)
+	s.raidState({ State = "rest" })
+	s.advance(5)
+	assert(#s.called("Raids", "Skip") > 0, "did not vote: " .. s.status())
+	s.endRaid("won")
+	clean(s, "raid")
+end)
+test("phone job: goes to the pin and fights what is there", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(3)
+	assert(#s.called("Phone", "In") > 0, "did not go on call")
+	local pin = Vector3.new(-2900, 3, 3000)
+	s.startJob({ { kind = "curse", at = pin } })
+	s.advance(5)
+	assert((s.position() - pin).Magnitude < 12, "is at " .. tostring(s.position()))
+	s.enemy({ at = pin })
+	s.advance(5)
+	assert(#s.called("VirtualKeys", "M1") > 5, "did not fight: " .. s.status())
+	s.endJob()
+	s.advance(8)
+	clean(s, "job")
+end)
+
+-- Known bugs ----------------------------------------------------------------------------------------------
+knownBug("the boss list comes from the game's Journal", "src/games/calamity/options.luau:723 reads a global JournalMod; the split moved it to scene.JournalMod", "global JournalMod", function()
+	for name in booted().world.unknown do
+		error(name)
+	end
+end)
+knownBug("settings saved in one run are active in the next", "nothing calls SaveManager:LoadAutoloadConfig (src/legacy-ui/library.luau:730)", "not restored", function()
+	local s = booted()
+	s.toggle("FarmAutoBoss", true)
+	s.advance(4)
+	assert(next(s.store.files), "nothing was saved")
+	local store = Scenario.newStore() -- a new client: only the files are still there
+	store.files = s.store.files
+	local again = booted({ store = store })
+	assert(again.library.Toggles.FarmAutoBoss.Value == true, "FarmAutoBoss was not restored")
+end)
+knownBug("unload removes the overlays", "src/games/calamity/world/esp-slots.luau:263 walks a list with ipairs, which stops at the first nil: no cursor overlay, nothing destroyed", "left behind: instance", function()
+	without(OVERLAYS)
+end)
+knownBug("unload puts Lighting back", "restoreWorldVisuals (src/games/calamity/world/lighting.luau) restores only shadows, clouds and post effects", "left behind: property", function()
+	without(LIGHTING)
+end)
+knownBug("unload ends every loop", "src/core/anti-afk.luau sleeps in task.wait(300), so its thread lives up to 5 minutes more", "left behind: thread", function()
+	without(LOOPS)
+end)
+
+print(string.format("boot_spec: %d passed, %d failed, %d known bugs (bundle of %d bytes)", passed, failed, known, Scenario.sourceBytes))
+if failed > 0 then
+	error("boot_spec failed", 0)
+end
