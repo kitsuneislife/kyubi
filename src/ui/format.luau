@@ -36,11 +36,7 @@ function Format.value(setting: any, value: any, offered: { any }?): string
 	if kind == "toggle" then
 		return if value then "On" else "Off"
 	elseif kind == "number" then
-		local unit = setting.unit
-		if not unit then
-			return Format.number(value)
-		end
-		return Format.number(value) .. (if string.sub(unit, 1, 1) == "%" then "" else " ") .. unit
+		return Format.number(value) .. (setting.unit or "")
 	elseif kind == "choice" then
 		return names(options, value)[1] or tostring(value)
 	elseif kind == "set" then

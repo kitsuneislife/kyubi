@@ -21,6 +21,7 @@ return {
 		waiting = { back = "ash", text = "ink", button = "ink", buttonText = "bone" },
 		paused = { back = "ash", text = "ink", button = "ink", buttonText = "bone" },
 		attention = { back = "red", text = "white", button = "white", buttonText = "ink" },
+		ready = { back = "deep", text = "bone", button = "gold", buttonText = "ink" },
 		off = { back = "deep", text = "bone", button = "gold", buttonText = "ink" },
 	},
 

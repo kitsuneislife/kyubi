@@ -39,6 +39,11 @@ function Context.get(self: any, id: string): any
 	return self.store:get(id)
 end
 
+-- The menu's own settings (docs/knowledge/ui-design.md): a game that leaves one out gets the fallback.
+function Context.menu(self: any, id: string, fallback: any): any
+	return if self.model.settings.byId[id] then self:get(id) else fallback
+end
+
 -- The options now: the game may add or lose some while it runs.
 function Context.options(self: any, id: string): { any }
 	return self.store:optionsFor(id)

@@ -18,7 +18,7 @@ Live.__index = Live
 
 local function paint(ctx: any, frame: any, token: string)
 	local color = Make.color(token)
-	if ctx:get("UiReduceMotion") then
+	if ctx:menu("UiReduceMotion", false) then
 		frame.BackgroundColor3 = color
 	else
 		TweenService:Create(frame, TweenInfo.new(Theme.fade), { BackgroundColor3 = color }):Play()

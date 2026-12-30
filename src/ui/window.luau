@@ -254,7 +254,8 @@ end
 
 -- One timer while something runs, so an old line never stays as if it were true (TXT-5).
 function Window._watchStatus(self: any)
-	if self.watching or self.ctx.status.state == "off" then
+	local state = self.ctx.status.state
+	if self.watching or state == "off" or state == "ready" then
 		return
 	end
 	self.watching = true
@@ -346,7 +347,7 @@ end
 
 -- A phone has no key to bring the menu back, so there hiding means shrinking.
 function Window.hide(self: any)
-	local key = self.ctx:get("UiHideKey")
+	local key = self.ctx:menu("UiHideKey", Schema.NO_KEY)
 	if self.ctx.touch or key == Schema.NO_KEY then
 		self:_setState("strip")
 		return

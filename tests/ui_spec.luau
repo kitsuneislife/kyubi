@@ -6,7 +6,6 @@ local Schema = require("../src/core/settings-schema")
 local Search = require("../src/ui/search")
 local Status = require("../src/ui/status")
 local Theme = require("../src/ui/theme")
-local own = require("../src/ui/settings")
 
 local passed = 0
 local function test(name, fn)
@@ -56,7 +55,7 @@ local function entries(): any
 		},
 		{
 			id = "ParryLeadMs", type = "number", label = "Timing", desc = "Raise it if parries come late.", page = "Combat", section = "Defence",
-			default = 18, min = -25, max = 60, step = 1, unit = "ms", needs = { "ParryEnabled" },
+			default = 18, min = -25, max = 60, step = 1, unit = " ms", needs = { "ParryEnabled" },
 		},
 		{
 			id = "ParryMode", type = "choice", label = "How to defend", desc = "What it presses.", default = "Smart", page = "Combat", section = "Defence",
@@ -79,7 +78,7 @@ local function layout(): any
 		end,
 		rows = {
 			{ type = "info", id = "Timers", label = "Boss timers", with = "FarmBossTargets" },
-			{ type = "info", id = "Build", label = "Your build", page = "Combat", section = "Defence", first = true },
+			{ type = "info", id = "Build", label = "Your build", with = "ParryEnabled", before = true },
 			{ type = "action", id = "Clear", label = "Clear the log", desc = "Resets it.", button = "Clear", page = "Combat", section = "Log" },
 		},
 	}
@@ -180,7 +179,7 @@ end)
 test("values read as words with units", function()
 	eq(Format.value(model.byId.ParryLeadMs, 18), "18 ms")
 	eq(Format.value({ type = "number", unit = "%" }, 92), "92%")
-	eq(Format.value({ type = "number", unit = "yen" }, 250000), "250,000 yen")
+	eq(Format.value({ type = "number", unit = " yen" }, 250000), "250,000 yen")
 	eq(Format.number(0.5), "0.5")
 	eq(Format.number(100), "100")
 	eq(Format.number(999), "999")
@@ -207,6 +206,7 @@ test("status is never blank or stale", function()
 	eq(empty.headline, "Nothing is running")
 	eq(empty.action.id, "choose")
 	eq(Status.fill({ state = "paused" }).action.id, "resume")
+	eq(Status.fill({ state = "ready" }).action.id, "start")
 	local s = Status.fill({
 		state = "working",
 		headline = "Fighting Jogo",
@@ -244,10 +244,6 @@ test("layout stays inside the screen", function()
 	eq(Layout.valueAt(999, 100, 100, 0, 10), 10)
 	eq(Layout.valueAt(5, 0, 0, 3, 14), 3)
 	eq(Layout.ratio(60, -25, 60), 1)
-end)
-
-test("the window's own settings are complete", function()
-	Model.build(Schema.new(own.entries), { pages = { own.PAGE }, rows = own.rows })
 end)
 
 test("text contrast is at least 4.5 to 1", function()

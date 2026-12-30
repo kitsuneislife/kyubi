@@ -40,7 +40,7 @@ function Placement.resize(self: any): (number?, UDim2?)
 	if view.X < 1 or view.Y < 1 then
 		return nil, nil
 	end
-	local scale = Layout.scale(view.X, view.Y, touch, self.ctx:get("UiScale"))
+	local scale = Layout.scale(view.X, view.Y, touch, self.ctx:menu("UiScale", 100))
 	for _, item in self.items do
 		item.scale.Scale = scale
 		self:place(item)

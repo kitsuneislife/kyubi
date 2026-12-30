@@ -3,7 +3,7 @@
 	What the game code reports from the arbiter and the queue, filled in so the live plane never shows a blank. Pure.
 
 	raw = {
-		state = "working" | "waiting" | "paused" | "attention" | "off",
+		state = "ready" | "working" | "waiting" | "paused" | "attention" | "off",
 		headline, why, nextUp,                 -- "Fighting Jogo", why it has the turn, what follows
 		progress = { label, value, max, text },
 		session = { { label, text } },
@@ -30,6 +30,7 @@ export type Status = {
 
 local PAUSE = { id = "pause", label = "Pause" }
 local STATES: { [string]: { word: string, headline: string, action: Action } } = {
+	ready = { word = "Ready", headline = "Ready to start", action = { id = "start", label = "Start" } },
 	working = { word = "Working", headline = "Working", action = PAUSE },
 	waiting = { word = "Waiting", headline = "Nothing to do yet", action = PAUSE },
 	paused = { word = "Paused", headline = "Paused", action = { id = "resume", label = "Resume" } },
@@ -89,7 +90,7 @@ function Status.activityLine(status: Status, activity: any, on: boolean, place: 
 	local live = status.activities[activity.id]
 	if live and live.text then
 		return live.text, live.running == true and status.state == "working"
-	elseif status.state == "off" or not place then
+	elseif status.state == "off" or status.state == "ready" or not place then
 		return "Ready", false
 	end
 	return if place == 1 then "Ready, first in line" else "Ready, waiting for its turn", false

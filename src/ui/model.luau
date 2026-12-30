@@ -13,8 +13,7 @@
 		rows = { Extra },
 	}
 	Extra stores nothing: { type = "action", id, label, desc, button, confirm } or { type = "info", id, label },
-	placed with `with = settingId` (right after it, and only shown with it) or with `page` and `section`;
-	`first = true` puts it at the top of its section.
+	placed with `with = settingId` (after it and only shown with it; `before = true` puts it on top) or with `page` and `section`.
 	build() refuses a layout that leaves a setting without a place, or turns something risky on.
 ]]
 local Schema = require("../core/settings-schema")
@@ -122,10 +121,11 @@ local function addExtra(model: Model, extra: any)
 	check(host or not extra.with, extra.id, "goes with a setting that does not exist")
 	local page = if host then host.page else extra.page
 	local section = sectionOf(model, page, if host then host.section else extra.section, extra.id)
-	local at = if extra.first then 1 else #section.rows + 1
+	local at = #section.rows + 1
 	if host then
-		at = (table.find(section.rows, host) :: number) + 1
-		while section.rows[at] and section.rows[at].with == extra.with do
+		at = table.find(section.rows, host) :: number
+		-- several rows of one setting keep the order they were written in
+		while not extra.before and (section.rows[at] == host or (section.rows[at] or {}).with == extra.with) do
 			at += 1
 		end
 	end
