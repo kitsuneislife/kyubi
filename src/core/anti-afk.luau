@@ -30,7 +30,7 @@ return function(hub)
         if okConn and conn then track(conn) else print("[KyubiAntiAFK] could not connect to LocalPlayer.Idled, backup loop only") end
         task.spawn(function()
             while hub.Alive do
-                task.wait(AntiAfk.BackupInterval)
+                task.wait(5) -- short, so the loop ends soon after unload
                 if hub.Alive and os.clock() - AntiAfk.LastReset >= AntiAfk.BackupInterval then antiAfkReset("backup") end
             end
         end)
