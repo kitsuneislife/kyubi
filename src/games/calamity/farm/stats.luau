@@ -22,6 +22,7 @@ return function(ctx)
 	-- ========================================================================
 	-- SHRINE AUTO-STATS & 1-CLICK SHRINE UNLOCKER (EC-071..EC-080)
 	-- ========================================================================
+	local SHRINE_ASIDE_SEC = 120 -- a shrine that could not be reached (FSM-3)
 	local SHRINE_TRIP_SEC = 35 -- then the next shrine gets its turn
 	local shrineRunActive = false
 	local STAT_CASCADE_ORDER = { "Strength", "Defense", "Agility", "Intelligence", "Barrier" }
@@ -104,10 +105,16 @@ return function(ctx)
 
 		-- Travel to exact Shrine.KneelOf position (EC-073)
 		if dist > AC_LIMITS.automation.shrineReach then
-			local _, text = Movement.farmTravel({
+			local travel, text = Movement.farmTravel({
 				kind = "point", key = "stat shrine", label = "a shrine to upgrade " .. targetStat, at = kneelPos,
 				reach = AC_LIMITS.automation.shrineReach, height = 2.5, lift = 22, speed = S.move.tweenSpeed,
 			})
+			if travel == "aside" or travel == "waiting" then
+				-- Other work goes on; the points can wait
+				farm.shrineBackoffTo = now + SHRINE_ASIDE_SEC
+				Movement.setFarmDriving(false)
+				return false
+			end
 			Automation.status = text
 			return true
 		end
@@ -170,8 +177,8 @@ return function(ctx)
 	-- Flies to one shrine and kneels there; true when the game answered with Kneeling.
 	local function unlockShrine(item, status)
 		local errand = ctx.newErrand(Movement.SHRINES, Ladder.ERRAND, "you are unlocking shrines")
-		local startedAt, arrived = os.clock(), false
-		while Automation.unlockingShrine and isAliveEpoch() and os.clock() - startedAt < SHRINE_TRIP_SEC do
+		local spent, last, arrived = 0, os.clock(), false
+		while Automation.unlockingShrine and isAliveEpoch() and spent < SHRINE_TRIP_SEC do
 			local ch = GameAdapter.getLocalCharacter()
 			if not ch or Movement.isLocalInCombat(ch) then
 				Automation.unlockingShrine = false
@@ -181,7 +188,10 @@ return function(ctx)
 				kind = "point", label = item.title, at = item.pos, reach = 3.4, height = 2.5, lift = 24,
 				speed = S.move.tweenSpeed,
 			})
-			Automation.status = if state == "paused" or state == "waiting" then text else status
+			local clock = os.clock()
+			if state ~= "paused" then spent += clock - last end
+			last = clock
+			Automation.status = if state == "arrived" then status else ("%s. %s"):format(status, text)
 			arrived = state == "arrived"
 			if arrived or state == "aside" then break end
 			task.wait(0.03)

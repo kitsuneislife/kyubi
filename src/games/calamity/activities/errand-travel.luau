@@ -17,16 +17,20 @@ export type Options = {
 
 export type Status = "moving" | "arrived" | "paused" | "waiting" | "aside"
 
-type ErrandData = {
-	_options: Options,
-	_key: string?,
-	_tries: number,
-	_until: number, -- no trip before this moment
-	_why: string,
+-- What is remembered of a goal that failed.
+type Record = {
+	tries: number,
+	waitUntil: number, -- no trip before this moment
+	aside: boolean,
+	why: string,
 }
+
+type ErrandData = { _options: Options, _failed: { [string]: Record } }
 
 local RETRY_AFTER = { 2, 5, 15 } -- seconds (FSM-3)
 local ASIDE = 120
+local FORGET_AFTER = 120 -- seconds after the wait is over
+local PLACE_GRID = 20 -- studs; the same name further away is another goal
 local ASIDE_SENT_BACK = 20 -- navigation.md: no other way is looked for
 
 local Errand = {}
@@ -35,7 +39,7 @@ Errand.__index = Errand
 export type Errand = typeof(setmetatable({} :: ErrandData, Errand))
 
 function Errand.new(options: Options): Errand
-	local data: ErrandData = { _options = options, _key = nil, _tries = 0, _until = 0, _why = "" }
+	local data: ErrandData = { _options = options, _failed = {} }
 	return setmetatable(data, Errand)
 end
 
@@ -44,30 +48,53 @@ function Errand.stop(self: Errand)
 	self._options.arbiter:release(self._options.owner)
 end
 
-local function fail(self: Errand, result: Navigation.Result, now: number)
-	self._tries += 1
-	local delay = if result.reason == "sent_back" then ASIDE_SENT_BACK else RETRY_AFTER[self._tries] or ASIDE
-	if delay == ASIDE then
-		self._tries = 0
+local function keyOf(goal: Navigation.Goal): string
+	if goal.key then
+		return goal.key
 	end
-	self._until = now + delay
-	self._why = result.text
+	local at = goal.at
+	if not at then
+		return goal.label
+	end
+	local function cell(value: number): number
+		return math.round(value / PLACE_GRID)
+	end
+	return ("%s@%d,%d,%d"):format(goal.label, cell(at.X), cell(at.Y), cell(at.Z))
+end
+
+-- Going back and forth between goals must not reset their tries, so each has its own record.
+local function recordOf(self: Errand, key: string, now: number): Record?
+	for other, record in self._failed do
+		if now >= record.waitUntil + FORGET_AFTER or (record.aside and now >= record.waitUntil) then
+			self._failed[other] = nil
+		end
+	end
+	return self._failed[key]
+end
+
+local function fail(self: Errand, key: string, result: Navigation.Result, now: number): Record
+	local old = self._failed[key]
+	local tries = (if old then old.tries else 0) + 1
+	local sentBack = result.reason == "sent_back"
+	local delay = if sentBack then ASIDE_SENT_BACK else RETRY_AFTER[tries]
+	local record = { tries = tries, waitUntil = now + (delay or ASIDE), aside = sentBack or not delay, why = result.text }
+	self._failed[key] = record
 	self:stop()
+	return record
+end
+
+local function waitingFor(record: Record, now: number): (Status, string)
+	return if record.aside then "aside" else "waiting",
+		("%s. Trying again in %d s"):format(record.why, math.ceil(record.waitUntil - now))
 end
 
 function Errand.step(self: Errand, goal: Navigation.Goal): (Status, string)
 	local options = self._options
 	local now = options.clock()
-	local key = goal.key or goal.label
-	if self._key ~= key then
-		self._key = key
-		self._tries = 0
-		self._until = 0
-	end
-	if now < self._until then
-		local left = math.ceil(self._until - now)
-		return if left > RETRY_AFTER[#RETRY_AFTER] then "aside" else "waiting",
-			("%s. Trying again in %d s"):format(self._why, left)
+	local key = keyOf(goal)
+	local record = recordOf(self, key, now)
+	if record and now < record.waitUntil then
+		return waitingFor(record, now)
 	end
 
 	local lease, holder = options.arbiter:claim({
@@ -84,13 +111,13 @@ function Errand.step(self: Errand, goal: Navigation.Goal): (Status, string)
 	local navigation = options.navigation
 	local result = navigation:poll(navigation:go(lease, goal))
 	if result.status == "failed" then
-		fail(self, result, now)
-		return "waiting", result.text
+		return waitingFor(fail(self, key, result, now), now)
 	elseif result.status == "arrived" then
-		self._tries = 0
+		self._failed[key] = nil
 		return "arrived", result.text
 	end
-	return if result.status == "paused" then "paused" else "moving", result.text
+	-- Held by the game, typing or a menu: nothing the errand can do, the same as a lost lease
+	return if result.status == "paused" or result.reason == "held" then "paused" else "moving", result.text
 end
 
 return Errand

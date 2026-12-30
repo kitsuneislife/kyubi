@@ -60,6 +60,9 @@ return function(ctx)
 		return bestModel, bestHrp, bestHp, bestMaxHp
 	end
 
+	local ASIDE_SEC = 120 -- a boss that could not be reached (FSM-3)
+	local skipUntil = {} -- [boss key] = clock
+
 	local function stepBossFarm(myChar, myHrp, dt, now)
 		-- 1. Live spawned matching Boss entity in Workspace
 		local liveBoss, bHrp, bHp, bMax = findLiveSelectedBoss(myChar, myHrp.Position, now)
@@ -77,7 +80,7 @@ return function(ctx)
 			if isBossTargetEnabled(b.name) or isBossTargetEnabled(b.key) then
 				anySelected = true
 				local rewardOk = (not skipRewardCd) or b.fullReward
-				if b.isUp and rewardOk and typeof(b.pos) == "Vector3" and b.pos.Magnitude >= 25 then
+				if b.isUp and rewardOk and now >= (skipUntil[b.key] or 0) and typeof(b.pos) == "Vector3" and b.pos.Magnitude >= 25 then
 					local d = (b.pos - myHrp.Position).Magnitude
 					if d < bestDist then
 						bestDist = d
@@ -94,9 +97,16 @@ return function(ctx)
 		if bestDist > 9.5 then
 			sustainState.bossArrivedAt = nil
 			dismountUnderneathIfNeeded(myChar, myHrp)
-			Movement.setFarmDriving(true)
-			Movement.stepTowardPoint(myChar, myHrp, bestEntry.pos + Vector3.new(0, 3.0, 0), S.move.tweenSpeed, dt, 26)
-			Automation.status = ("Heading to %s (%dm)"):format(bestEntry.name, math.floor(bestDist + 0.5))
+			local travel, text = Movement.farmTravel({
+				kind = "point", key = "boss:" .. bestEntry.key, label = bestEntry.name, at = bestEntry.pos,
+				reach = 8, height = 3, lift = 26, speed = S.move.tweenSpeed,
+			})
+			if travel == "aside" then
+				skipUntil[bestEntry.key] = now + ASIDE_SEC
+				Movement.setFarmDriving(false)
+				return false, text
+			end
+			Automation.status = text
 			return true
 		end
 
