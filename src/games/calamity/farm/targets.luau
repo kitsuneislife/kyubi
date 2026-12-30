@@ -1,6 +1,7 @@
 -- Picks and attacks enemies.
 return function(ctx)
 	local farm = ctx.farm
+	local RejectionMemo = require("./rejection-memo")
 	local Players = game:GetService("Players")
 	local Workspace = game:GetService("Workspace")
 	local CollectionService = game:GetService("CollectionService")
@@ -168,18 +169,12 @@ return function(ctx)
 
 	-- Most candidates (civilians, allies, the dead, other people's quest foes) are rejected, and rejecting costs about thirty attribute reads each.
 	-- A rejection is remembered for 0.3 s so the per-frame scans stop repeating it.
-	local hostileNoUntil = setmetatable({}, { __mode = "k" })
+	local rejected = RejectionMemo.new(0.3)
 	local function isHostilePvETarget(model, myChar, onlyBosses, now)
-		local memo = hostileNoUntil[model]
-		local key = onlyBosses and 2 or 1
-		if memo and memo[key] and now < memo[key] then return false end
+		if rejected:isRejected(model, onlyBosses, now) then return false end
 		local ok, hrp, curHp, maxHp, isBoss = isHostilePvETargetRaw(model, myChar, onlyBosses, now)
 		if not ok and model and model.Parent then
-			if not memo then
-				memo = {}
-				hostileNoUntil[model] = memo
-			end
-			memo[key] = now + 0.3
+			rejected:reject(model, onlyBosses, now)
 		end
 		return ok, hrp, curHp, maxHp, isBoss
 	end

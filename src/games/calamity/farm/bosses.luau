@@ -3,6 +3,7 @@ return function(ctx)
 	local farm = ctx.farm
 	local Workspace = game:GetService("Workspace")
 	local CollectionService = game:GetService("CollectionService")
+	local BossNames = require("./boss-names")
 	local S = ctx.S
 	local Automation = farm.Automation
 	local Movement = ctx.Movement
@@ -16,24 +17,15 @@ return function(ctx)
 	-- ========================================================================
 	-- BOSS FARM (PER-BOSS FILTER + REWARD COOLDOWN CHECK + WORLD/MIST GATES)
 	-- ========================================================================
+	local function journalBosses()
+		local journal = ctx.scene.JournalMod
+		return journal and type(journal.Bosses) == "table" and journal.Bosses or {}
+	end
+
 	local function isBossTargetEnabled(nameOrKey)
 		local bt = type(S.farm.bossTargets) == "table" and S.farm.bossTargets or nil
 		if not bt then return true end
-		local low = tostring(nameOrKey or ""):lower()
-		if low == "" then return false end
-		for label, on in pairs(bt) do
-			if on == true then
-				local lLow = tostring(label):lower()
-				if lLow == low or lLow:find(low, 1, true) or low:find(lLow, 1, true) then
-					return true
-				end
-				local firstWord = lLow:match("^(%S+)")
-				if firstWord and #firstWord >= 3 and low:find(firstWord, 1, true) then
-					return true
-				end
-			end
-		end
-		return false
+		return BossNames.isSelected(journalBosses(), bt, nameOrKey)
 	end
 
 	local function findLiveSelectedBoss(myChar, refPos, now)
@@ -108,6 +100,7 @@ return function(ctx)
 			return true
 		end
 
+		farm.atChosenBossAt = now -- lets events accept this boss's room invitation
 		dismountUnderneathIfNeeded(myChar, myHrp)
 		Movement.setFarmDriving(false)
 		-- Check Veil MistGate prompt OR WorldBoss challenge NPC prompt (Naoya / Toji / Yuta)
