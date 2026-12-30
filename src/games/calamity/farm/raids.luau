@@ -1,6 +1,7 @@
 -- Joins and runs raids.
 return function(ctx)
 	local farm = ctx.farm
+	local RaidStart = require("./raid-start")
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local CollectionService = game:GetService("CollectionService")
@@ -24,12 +25,6 @@ return function(ctx)
 	-- ========================================================================
 	-- ACTIVITY SOLVERS (BOSSES, RAIDS, PHONE JOBS, BOUNTIES, VEILS, QUESTS)
 	-- ========================================================================
-	local RAID_NAME_TO_ID = {
-		["Disciplinary Pit (Endless)"] = "pit",
-		["Cursed Warehouse"]           = "vault",
-		["Ton Room"]                   = "ton",
-	}
-
 	-- Verified overworld compound anchors (PlaceVersion 1299 NegativityState) so StreamingEnabled
 	-- streams Workspace.Map.Setup.RaidZones in when approaching from across the map:
 	local RAID_STREAM_ANCHORS = {
@@ -70,6 +65,9 @@ return function(ctx)
 		return bestModel, bestHrp, bestHp, bestMaxHp
 	end
 
+	local attempts = RaidStart.newAttempts(nil)
+
+	-- Returns true while it is acting, or false and why it can't
 	local function stepWaveRaids(myChar, myHrp, myHum, dt, now)
 		local raidsRem = getRemote("Raids", "RemoteEvent")
 		if not raidsRem then return false end
@@ -77,6 +75,7 @@ return function(ctx)
 		-- Inside active Raid Arena (InRaid is a string: "pit" | "vault" | "ton"; live verified v1304)
 		local activeRaidId = RaidHelper.getActiveId()
 		if activeRaidId ~= nil then
+			attempts = RaidStart.newAttempts(nil)
 			if LocalPlayer:GetAttribute("RaidDown") == true then -- EC-068
 				dismountUnderneathIfNeeded(myChar, myHrp)
 				Movement.setFarmDriving(false)
@@ -150,6 +149,13 @@ return function(ctx)
 			return true
 		end
 
+		local wantId, refusal = RaidStart.chosen(S.farm.raidArena, tonumber(LocalPlayer:GetAttribute("Level")) or 1)
+		if not wantId then return false, refusal end
+		local choice = wantId .. "|" .. tostring(S.farm.raidGrade)
+		if attempts.choice ~= choice then attempts = RaidStart.newAttempts(choice) end
+		local asideReason = RaidStart.asideReason(attempts, now)
+		if asideReason then return false, asideReason end
+
 		-- Outside Raid: cannot enter lobby while InCombat (EC-061)
 		if Movement.isLocalInCombat(myChar) then
 			local nearFoe, fHrp, fHp, fMax = scanNearestEnemy(myChar, myHrp.Position, 55, false, now)
@@ -160,25 +166,15 @@ return function(ctx)
 			return true
 		end
 
-		local wantId = RAID_NAME_TO_ID[tostring(S.farm.raidArena or "")] or "pit"
-		local myLv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
-		if wantId == "ton" and myLv < 40 then -- EC-063
-			wantId = "pit"
-		end
-
-		local bestZone, bestZonePos, bestDist = nil, nil, math.huge
+		local bestZonePos, bestDist = nil, math.huge
 		for _, z in ipairs(CollectionService:GetTagged("RaidZone")) do
 			if z:IsDescendantOf(Workspace) then
-				local zId = tostring(z:GetAttribute("Raid") or z:GetAttribute("RaidId") or z.Name):lower()
-				if zId:find(wantId, 1, true) or bestZone == nil then
+				if RaidStart.isEntranceOf(z:GetAttribute("Raid") or z:GetAttribute("RaidId") or z.Name, wantId) then
 					local p = Movement.getModelPos(z)
-					if p then
-						local matchScore = zId:find(wantId, 1, true) and (p - myHrp.Position).Magnitude or ((p - myHrp.Position).Magnitude + 10000)
-						if matchScore < bestDist then
-							bestDist = matchScore
-							bestZone = z
-							bestZonePos = p
-						end
+					local d = p and (p - myHrp.Position).Magnitude or math.huge
+					if d < bestDist then
+						bestDist = d
+						bestZonePos = p
 					end
 				end
 			end
@@ -193,8 +189,11 @@ return function(ctx)
 				Automation.status = ("Heading to Raid compound (%dm)"):format(math.floor(streamDist + 0.5))
 				return true
 			end
-			return false
+			Movement.setFarmDriving(false)
+			Automation.status = "Waiting for the Raid entrance to load"
+			return RaidStart.waitForEntrance(attempts, now), RaidStart.asideReason(attempts, now)
 		end
+		attempts.arrivedAt = nil
 
 		local rawDist = (bestZonePos - myHrp.Position).Magnitude
 		if rawDist > 7.0 then
@@ -205,7 +204,7 @@ return function(ctx)
 		end
 
 		Movement.setFarmDriving(false)
-		if (now - farm.lastRaidStartAt) >= 3.8 then -- EC-064
+		if RaidStart.mayAsk(attempts, now) then
 			farm.lastRaidStartAt = now
 			local pickIdx = 1
 			if farm.RaidsMod and type(farm.RaidsMod.Power) == "function" and type(farm.RaidsMod.Recommend) == "function" then
@@ -229,9 +228,10 @@ return function(ctx)
 					end
 				end)
 			end)
-			Automation.status = "Starting Raid..."
+			Automation.status = ("Starting Raid (try %d of 3)"):format(attempts.tries)
 		end
-		return true
+		asideReason = RaidStart.asideReason(attempts, now)
+		return asideReason == nil, asideReason
 	end
 
 	Automation.dismountUnderneath = dismountUnderneathIfNeeded

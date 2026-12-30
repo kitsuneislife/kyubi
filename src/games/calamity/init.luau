@@ -5,7 +5,7 @@
 -- cards, toggles and rows. Not drawn: key pickers (no-op), the Home template, themes, the window chrome.
 -- Every game-dependent value (PlaceIds, GameId 10771959469, PlaceVersion 1328, remote and module names, animation and projectile
 -- catalogs) comes from that script, recorded there as verified on 2026-12-22.
--- Settings are saved to KyubiCalamity.json; toggles whose id ends in "Enabled" are never restored.
+-- Settings are saved to KyubiCalamity.json; what starts an activity is never saved (legacy-ui/settings-file).
 return {
     id = "calamity",
     start = function(hub)
