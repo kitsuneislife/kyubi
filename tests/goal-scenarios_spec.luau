@@ -58,6 +58,17 @@ test("a phone that never clocks in leaves the turn to the quests, and is asked a
 	clean(s)
 end)
 
+test("a quest place that cannot be reached is set aside, and the next quest runs", function()
+	local s = booted()
+	local from = s.position()
+	local place = from + Vector3.new(200, 0, 0)
+	goQuests(s, { from + Vector3.new(-60, -400, 0), place })
+	s.toggle("FarmAutoClanQuests", true)
+	local took = secondsTo(s, place, 170)
+	assert(took and took < 110, "the next quest waited " .. tostring(took) .. " s: " .. s.status())
+	clean(s)
+end)
+
 print(("goal-scenarios_spec: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("goal-scenarios_spec failed", 0)
