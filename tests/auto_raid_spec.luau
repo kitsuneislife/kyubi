@@ -284,6 +284,17 @@ test("a raid that opens during a retry is played at once", function()
 	eq(world.auto:status().phase, "running", world.auto:status().text)
 end)
 
+test("a missing level is something only the player can solve", function()
+	local world = setup()
+	world.settings.FarmRaidArena, world.me.level = "ton", 12
+	world.run(0.1)
+	eq(world.auto:needs().kind, "level")
+	eq(world.auto:needs().text, "Ton Room needs level 40. You are 12")
+	world.me.level = 40
+	world.run(0.1)
+	eq(world.auto:needs(), nil)
+end)
+
 print(`{passed} passed, {failed} failed`)
 if failed > 0 then
 	error("specs failed", 0)

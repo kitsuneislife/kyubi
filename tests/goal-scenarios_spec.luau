@@ -48,8 +48,8 @@ test("a phone that never clocks in leaves the turn to the quests, and is asked a
 	local s = booted()
 	local place = s.position() + Vector3.new(200, 0, 0)
 	goQuests(s, { place })
-	s.toggle("FarmAutoPhoneJobs", true)
-	s.toggle("FarmAutoClanQuests", true)
+	s.toggle("FarmEnabled", true)
+	s.option("FarmQueueOn", { "jobs", "quests" })
 	assert(secondsTo(s, place, 60), "the quests never got their turn: " .. s.status())
 	assert(#s.called("Phone", "In") > 1, "one try is not enough")
 	local since = s.world.sched.now

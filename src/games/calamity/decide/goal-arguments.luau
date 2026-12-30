@@ -5,7 +5,7 @@
 local GoalPlan = require("../goal-plan")
 
 export type Arguments = {
-	runs: number?, -- raids to run; 0 has no limit
+	runs: number?, -- raids to run; 0 has no limit and never comes with a turn
 	arena: string?, -- raid id that replaces FarmRaidArena
 	turn: boolean?, -- the limit is a turn: the next entry works, then this one again
 	noBounties: boolean?, -- another entry does the bounties
@@ -42,7 +42,9 @@ local function arguments(custom: boolean, order: { string }, get: Get): { [strin
 	local list: { [string]: Arguments } = {}
 	for index, id in order do
 		if id == "raid" then
-			list.raid = { runs = get("FarmRaidRuns"), turn = custom and #order > 1 }
+			local runs, turn = get("FarmRaidRuns"), custom and #order > 1
+			-- without a limit the entries below would never run
+			list.raid = { runs = if turn and runs == 0 then 1 else runs, turn = turn }
 		elseif id == "jobs" then
 			local nearby = table.find(order, "nearby", index + 1) ~= nil
 			list.jobs = { whileWaiting = nearby or (custom and index < #order) }

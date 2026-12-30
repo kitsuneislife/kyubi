@@ -26,6 +26,7 @@ local function setup()
 	world.promo = { Route = "school", Full = true, Ready = false, Have = 0, Count = 1, Min = "Grade 1" }
 	world.progress = { grade = "Grade 3", exp = 100, expNeed = 100, points = 0, level = 30, trial = nil }
 	world.person = { id = "gojo", name = "Gojo", at = 5 }
+	world.me = { at = 0, health = 100, inCombat = false }
 	local function did(name)
 		world.did[name] = (world.did[name] or 0) + 1
 	end
@@ -71,7 +72,10 @@ local function setup()
 		},
 		hands = {
 			me = function()
-				return { at = 0, health = 100, inCombat = false }
+				return world.me
+			end,
+			between = function(a, b)
+				return math.abs(a - b)
 			end,
 			go = function(goal)
 				world.went = goal
@@ -223,6 +227,41 @@ test("points come before the assessment, only when allowed", function()
 	world.spend = false
 	world.run("stats", 0.1)
 	eq((world.ready("stats")), false, "a shrine that does not work is left alone for a while")
+end)
+
+test("a shrine that takes no points is left after 60 s", function()
+	local world = setup()
+	world.promo.Ready = true
+	world.progress.points = 4
+	world.settings.FarmAutoStats = true
+	world.run("stats", 50)
+	world.progress.points = 3
+	world.run("stats", 50)
+	eq((world.ready("stats")), true, "points were spent meanwhile")
+	world.me.at = 500
+	world.run("stats", 50)
+	eq((world.ready("stats")), true, "it was still on the way")
+	world.run("stats", 15)
+	eq((world.ready("stats")), false)
+end)
+
+test("says what only the player can solve", function()
+	local world = setup()
+	local function needs(change)
+		for key, value in change do
+			world[key] = value
+		end
+		world.ready("vouch")
+		local need = world.grade.vouch:needs()
+		return need and need.kind
+	end
+	eq(needs({}), nil, "it asks by itself")
+	world.settings.FarmAutoVouch = false
+	eq(needs({}), "vouch")
+	world.promo.Ready = true
+	eq(needs({}), "assessment")
+	world.promo.Ready, world.promo.Have, world.progress.level = false, 1, 12
+	eq(needs({}), "level")
 end)
 
 test("never starts an assessment, fights in one that runs", function()

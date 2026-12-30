@@ -29,6 +29,7 @@ return function(ctx)
 	local VEIL_ENERGY = 42 -- what the veil costs (3.4)
 	local VEIL_CHARGE_SEC, VEIL_TRY_SEC = 20, 10 -- seconds of charging, then of casting with what there is (design)
 	local veilChargeAt = nil
+	local veilTriedAt, veilSeenAt = 0, 0 -- casting without cursed energy
 	local GROUND_WAIT_SEC = 6.0 -- curses appear a few seconds after we arrive
 
 	-- Highest negativity first. Low levels stay near 0.6, where Grade 4 to 3 curses live
@@ -194,6 +195,14 @@ return function(ctx)
 				end
 			else
 				veilChargeAt = nil
+			end
+			if qKind == "veil" and profile.energy == "none" then
+				if now - veilSeenAt > 2 then veilTriedAt = now end
+				veilSeenAt = now
+				if now - veilTriedAt > VEIL_TRY_SEC then
+					ctx.SideQuests.giveUp("The veil needs cursed energy, and you have none")
+					return true
+				end
 			end
 			stopChargingCe()
 			if (now - (sustainState.lastVeilCastAt or 0)) >= 2.2 then

@@ -71,7 +71,7 @@ return function(ctx)
 		local best, bestDistance = nil, math.huge
 		for _, zone in ipairs(CollectionService:GetTagged("RaidZone")) do
 			local name = string.lower(tostring(zone:GetAttribute("Raid") or zone:GetAttribute("RaidId") or zone.Name))
-			local at = zone:IsDescendantOf(Workspace) and string.find(name, id, 1, true)
+			local at = zone:IsDescendantOf(Workspace) and name == id
 				and ctx.Movement.getModelPos(zone)
 			local distance = at and (at - from).Magnitude or math.huge
 			if distance < bestDistance then

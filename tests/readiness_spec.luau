@@ -56,11 +56,17 @@ test("health comes first, then goes on after 90 s when above the retreat line", 
 	eq(Readiness.step(memory, hurt, rules(), 1).action, "eat")
 end)
 
-test("below the retreat line it never goes on hurt", function()
+test("below the retreat line it rests while health comes back, and 90 s more", function()
 	local memory = Readiness.new()
-	for _ = 1, 300 do
-		eq(Readiness.step(memory, facts({ health = 30 }), rules(), 1).action, "rest")
+	for second = 1, 300 do
+		eq(Readiness.step(memory, facts({ health = 10 + second // 30 }), rules(), 1).action, "rest")
 	end
+	local check
+	for _ = 1, 91 do
+		check = Readiness.step(memory, facts({ health = 20 }), rules(), 1)
+	end
+	eq(check.action, "go")
+	eq(check.note, "Still hurt, and nothing heals")
 end)
 
 test("carried food is eaten with the food switch off, and gives up after 20 s", function()
