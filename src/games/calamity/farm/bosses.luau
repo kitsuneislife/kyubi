@@ -100,6 +100,7 @@ return function(ctx)
 			return true
 		end
 
+		farm.atChosenBossAt = now -- lets events accept this boss's room invitation
 		dismountUnderneathIfNeeded(myChar, myHrp)
 		Movement.setFarmDriving(false)
 		-- Check Veil MistGate prompt OR WorldBoss challenge NPC prompt (Naoya / Toji / Yuta)
