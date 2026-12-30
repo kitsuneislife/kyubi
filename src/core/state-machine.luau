@@ -72,7 +72,7 @@ type MachineData = {
 	_ctx: any,
 	_phase: Phase,
 	_state: string,
-	_entered: boolean,
+	_entered: boolean, -- `enter` has begun, so `exit` is owed
 	_ready: boolean, -- `enter` ran with `_readyLease`, and that lease was not lost since
 	_readyLease: Arbiter.Lease?,
 	_derive: boolean, -- ask `derive` before going on
@@ -178,26 +178,24 @@ function Machine._setState(self: Machine, name: string)
 	self._stallLevel = 0
 end
 
--- The books change before `exit` runs, so an exit that throws cannot trap the machine.
-function Machine._leave(self: Machine, name: string, wasEntered: boolean, why: string, release: boolean)
+-- Runs the old state's `exit`, once the books show the new state: an exit that throws, or
+-- calls `stop`, cannot trap the machine. The caller finishes its work, then rethrows.
+function Machine._leave(self: Machine, name: string, wasEntered: boolean, why: string, release: boolean): (boolean, any)
 	local exit = self._def.states[name].exit
 	local ok: boolean, err: any = true, nil
 	if wasEntered and exit then
-		-- exit touches the game and may fail; leases are released first, then it is rethrown
-		ok, err = pcall(exit, self._ctx, why)
+		ok, err = pcall(exit, self._ctx, why) -- it touches the game and may fail
 	end
 	if release then
 		self._lease = nil
 		self._arbiter:release(self._def.name)
 	end
-	if not ok then
-		error(err, 0)
-	end
+	return ok, err
 end
 
 -- `earned`: `next` chose it from what happened, so a checkpoint counts as progress.
 function Machine._goto(self: Machine, name: string, reason: string?, snapshot: any, earned: boolean?): Status
-	local old, wasEntered = self._state, self._entered
+	local old, wasEntered, run = self._state, self._entered, self._run
 	local why = if reason and reason ~= "" then reason else "moving on"
 	local target = self._def.states[name]
 	if name == RETRY then
@@ -215,12 +213,21 @@ function Machine._goto(self: Machine, name: string, reason: string?, snapshot: a
 	elseif target.checkpoint and earned then
 		self._failures = 0
 	end
-	local text = self:_resolve(target.text, snapshot) or name
-	local status = if terminal == "setAside"
-		then self:_report(`{text}: {why}`, why, self._wait)
-		else self:_report(text, self:_resolve(target.why, snapshot), target.timeout)
-	self:_leave(old, wasEntered, why, terminal ~= nil)
-	return status
+	-- stands when a text below fails: whoever steps the machine must still see it end
+	self:_report(name, why, if terminal == "setAside" then self._wait else nil)
+	local ok, err = self:_leave(old, wasEntered, why, terminal ~= nil)
+	if self._run == run then
+		local text = self:_resolve(target.text, snapshot) or name
+		if terminal == "setAside" then
+			self:_report(`{text}: {why}`, why, self._wait)
+		else
+			self:_report(text, self:_resolve(target.why, snapshot), target.timeout)
+		end
+	end
+	if not ok then
+		error(err, 0)
+	end
+	return self._status
 end
 
 function Machine._fail(self: Machine, why: string, snapshot: any): Status
@@ -241,9 +248,12 @@ function Machine._fail(self: Machine, why: string, snapshot: any): Status
 	self._phase = "retrying"
 	self._wait = wait
 	self._reason = why
-	local status = self:_report("Waiting: trying again after a problem", why, wait)
-	self:_leave(old, wasEntered, why, true)
-	return status
+	self:_report("Waiting: trying again after a problem", why, wait)
+	local ok, err = self:_leave(old, wasEntered, why, true)
+	if not ok then
+		error(err, 0)
+	end
+	return self._status
 end
 
 function Machine._lose(self: Machine)
@@ -337,7 +347,10 @@ function Machine.stop(self: Machine, why: string?)
 	self._phase = "off"
 	self:_setState(self._def.initial)
 	self:_report("Off", why, nil)
-	self:_leave(old, wasEntered, why or "turned off", true)
+	local ok, err = self:_leave(old, wasEntered, why or "turned off", true)
+	if not ok then
+		error(err, 0)
+	end
 end
 
 function Machine._pause(self: Machine, reason: string): Status
@@ -390,11 +403,11 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 		self._elapsed += dt
 	end
 	if not self._ready or self._readyLease ~= lease then
+		self._entered = true -- before the call: a failed `enter` may have pressed a key
 		if state.enter then
 			state.enter(self._ctx, snapshot, lease)
 		end
 		if self._run == run then
-			self._entered = true
 			self._ready = self._lease == lease
 			self._readyLease = lease
 		end

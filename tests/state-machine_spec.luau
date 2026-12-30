@@ -407,6 +407,92 @@ test("a checkpoint the game put us in does not forgive failures", function()
 	eq(count(world.log, "enter Fight"), 4)
 end)
 
+test("exit runs for a state whose enter failed, and enter is tried again", function()
+	local tries = 0
+	local world, machine = setup(function(def)
+		def.states.Travel.enter = function()
+			tries += 1
+			if tries < 3 then
+				error("no root")
+			end
+		end
+	end)
+	machine:start()
+	eq(pcall(world.run, 0.125), false)
+	eq(pcall(world.run, 0.125), false)
+	eq(world.run(0.25).phase, "running")
+	eq(tries, 3)
+	machine:stop()
+	eq(count(world.log, "exit Travel:turned off"), 1)
+
+	tries = 0
+	machine:start()
+	eq(pcall(world.run, 0.125), false)
+	machine:stop()
+	eq(count(world.log, "exit Travel:turned off"), 2, "stopped after a failed enter")
+end)
+
+test("exit runs when enter itself stops the machine", function()
+	local world, machine = setup(function(def, world)
+		def.states.Travel.enter = function()
+			world.machine:stop()
+		end
+	end)
+	machine:start()
+	world.run(0.25)
+	eq(count(world.log, "exit Travel:turned off"), 1)
+	eq(world.arb:holderOf("move"), nil)
+end)
+
+test("a text that fails does not keep exit from running or hide the end", function()
+	for _, target in { "Fight", "Done" } do
+		local world, machine = setup(function(def)
+			def.states[target].text = function(snapshot)
+				return snapshot.boss.Name
+			end
+			def.next = function()
+				return target, "go"
+			end
+		end)
+		machine:start()
+		eq(pcall(world.run, 0.125), false, target)
+		eq(count(world.log, "exit Travel:go"), 1, target)
+		eq(machine:status().state, target)
+		if target == "Done" then
+			eq(world.run(0.125).phase, "done")
+			eq(world.arb:holderOf("move"), nil)
+		end
+	end
+end)
+
+test("an exit that fails does not hide the end either", function()
+	local world, machine = setup(function(def)
+		def.states.Travel.exit = function()
+			error("boom")
+		end
+		def.next = function()
+			return "Done"
+		end
+	end)
+	machine:start()
+	eq(pcall(world.run, 0.125), false)
+	eq(world.run(0.125).phase, "done")
+	eq(world.run(0.125).text, "Boss beaten")
+end)
+
+test("an exit may stop the machine", function()
+	local world, machine = setup(function(def, world)
+		def.states.Travel.exit = function()
+			world.machine:stop()
+		end
+	end)
+	machine:start()
+	world.snap.distance = 5
+	eq(world.run(0.25).phase, "off")
+	eq(world.run(0.25).text, "Off")
+	eq(world.arb:holderOf("move"), nil)
+end)
+
 print(string.format("state-machine_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("state-machine_spec failed", 0)
