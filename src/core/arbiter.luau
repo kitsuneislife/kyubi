@@ -61,8 +61,11 @@ export type Status = {
 
 export type Options = {
 	clock: () -> number,
-	gate: () -> (boolean, string?), -- open, and the reason when closed
-	onError: ((owner: string, err: any) -> ())?, -- an onLost that failed or yielded
+	-- Open, and the reason when closed. A gate that throws is closed. It must not call the
+	-- arbiter: every call asks the gate, so that would never end.
+	gate: () -> (boolean, string?),
+	-- An onLost that failed or yielded; or owner "Gate", once until the gate works again.
+	onError: ((owner: string, err: any) -> ())?,
 }
 
 type Event = { lease: Lease, lost: Lost }
@@ -77,6 +80,7 @@ type ArbiterData = {
 	_blocks: { [string]: Block }, -- by paused activity
 	_waiting: { [string]: Waiting },
 	_gate: Lease?, -- set while the gate is closed
+	_gateFailed: boolean,
 	_order: number,
 }
 
@@ -138,6 +142,7 @@ function Arbiter.new(options: Options): Arbiter
 		_blocks = {},
 		_waiting = {},
 		_gate = nil,
+		_gateFailed = false,
 		_order = 0,
 	}
 	return setmetatable(data, Arbiter)
@@ -178,6 +183,20 @@ function Arbiter._drop(self: Arbiter, lease: Lease, endedAt: number): { string }
 	return resources
 end
 
+-- Asks the gate, which reads a character that may be half gone.
+function Arbiter._readGate(self: Arbiter): (boolean, string?)
+	local ok, open: any, reason: string? = pcall(self._options.gate)
+	local onError = self._options.onError
+	if not ok and not self._gateFailed and onError then
+		pcall(onError, GATE_OWNER, open)
+	end
+	self._gateFailed = not ok
+	if not ok then
+		return false, nil
+	end
+	return open, reason
+end
+
 -- Ends expired leases and applies the gate. Every public call runs it; also call it once
 -- at the start of each frame so owners hear about a loss even when nobody claims.
 function Arbiter.step(self: Arbiter)
@@ -196,7 +215,7 @@ function Arbiter.step(self: Arbiter)
 		end
 	end
 
-	local open, reason = self._options.gate()
+	local open, reason = self:_readGate()
 	if open then
 		local gate = self._gate
 		if gate then

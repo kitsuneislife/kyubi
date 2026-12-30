@@ -465,6 +465,40 @@ test("a failing onError does not keep the others from hearing onLost", function(
 	eq(told, true)
 end)
 
+test("a gate that fails counts as closed, is reported once, and recovers", function()
+	local world = setup()
+	local arb = Arbiter.new({
+		clock = function()
+			return world.now
+		end,
+		gate = function()
+			if world.broken then
+				error("no Humanoid")
+			end
+			return true
+		end,
+		onError = function(owner, err)
+			table.insert(world.errors, owner .. ": " .. tostring(err))
+		end,
+	})
+	assert(arb:claim(claim("Farm", Ladder.ACTIVITY, { "move" })))
+	world.broken = true
+	for _ = 1, 10 do
+		arb:step()
+		eq(arb:claim(claim("Farm", Ladder.ACTIVITY, { "move" })), nil)
+	end
+	eq(arb:status().text, "Paused: waiting for the game")
+	eq(#world.errors, 1)
+	assert(string.find(world.errors[1], "Gate: .*no Humanoid"), world.errors[1])
+	world.broken = false
+	arb:step()
+	world.now += 1
+	assert(arb:claim(claim("Farm", Ladder.ACTIVITY, { "move" })))
+	world.broken = true
+	arb:step()
+	eq(#world.errors, 2, "a new failure is news again")
+end)
+
 print(string.format("arbiter_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("arbiter_spec failed", 0)
