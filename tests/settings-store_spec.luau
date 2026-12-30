@@ -300,6 +300,85 @@ test("row status follows needs and missing hooks", function()
 	eq(store:status("FarmDistance").enabled, true)
 end)
 
+local function liveMachine(values)
+	local world = machine(if values then json.encode({ schema = 1, values = values }) else nil)
+	local shape = Schema.new({
+		{ id = "Bosses", type = "set", default = { "sukuna" }, options = BOSSES, label = "Bosses", desc = "d", dynamic = true },
+		{ id = "Place", type = "choice", default = "quest", options = { { key = "quest", label = "Current quest" } }, label = "Place", desc = "d", dynamic = true },
+		{ id = "Low", type = "number", default = 35, min = 10, max = 60, step = 1, label = "Low", desc = "d" },
+		{ id = "Back", type = "number", default = 70, min = 40, max = 100, step = 1, label = "Back", desc = "d", atLeast = { id = "Low", plus = 20 } },
+	})
+	local store, report = world.open(function(options)
+		options.schema = shape
+	end)
+	return world, store, report
+end
+
+local function offers(store, id)
+	local out = {}
+	for _, offer in store:optionsFor(id) do
+		table.insert(out, offer.key .. (if offer.available then "" else "?"))
+	end
+	return table.concat(out, ",")
+end
+
+test("a saved choice the game does not list is kept and shown as unavailable", function()
+	local world, store, report = liveMachine({ Bosses = { "jogo", "retired" }, Place = "old shop" })
+	eq(#report.adjusted, 0)
+	eq(offers(store, "Bosses"), "sukuna,jogo,retired?")
+	eq(offers(store, "Place"), "quest,old shop?")
+	store:setLiveOptions("Bosses", { { key = "jogo", label = "Jogo" }, { key = "yuji", label = "Yuji" } })
+	eq(offers(store, "Bosses"), "jogo,yuji,sukuna?,retired?")
+	store:set("Bosses", { jogo = true, retired = true, yuji = true })
+	store:save()
+	eq(table.concat(json.decode(world.disk[PATH]).values.Bosses, ","), "jogo,retired,yuji")
+	store:setLiveOptions("Bosses", { { key = "retired", label = "Back again" } })
+	eq(offers(store, "Bosses"), "retired,sukuna?,jogo?,yuji?")
+	store:setLiveOptions("Bosses", nil)
+	eq(offers(store, "Bosses"), "sukuna,jogo,retired?,yuji?")
+	eq(store:get("Bosses").retired, true)
+end)
+
+test("a value saved by name gets the game's key once the list arrives, defaults too", function()
+	local world, store = liveMachine({ Place = "Tailor" })
+	local heard = {}
+	for _, id in { "Bosses", "Place" } do
+		store:onChanged(id, function(_, changed)
+			table.insert(heard, changed)
+		end)
+	end
+	store:setLiveOptions("Place", { { key = "npc_7", label = "Tailor" } })
+	eq(store:get("Place"), "npc_7")
+	store:setLiveOptions("Bosses", { { key = "Boss_Sukuna", label = "Sukuna" }, { key = "J", label = "J", was = { "Jogo" } } })
+	eq(store:get("Bosses").Boss_Sukuna, true)
+	eq(store:get("Bosses").sukuna, nil)
+	eq(offers(store, "Bosses"), "Boss_Sukuna,J")
+	eq(table.concat(heard, ","), "Place,Bosses")
+	store:save()
+	local saved = json.decode(world.disk[PATH]).values
+	eq(saved.Place, "npc_7")
+	eq(saved.Bosses, nil, "a default is not written")
+end)
+
+test("odd options from the game are skipped, and a fixed list cannot be replaced", function()
+	local _, store = liveMachine()
+	store:setLiveOptions("Place", { { key = 5, label = "x" }, { key = "a" }, { key = "b", label = "B" }, { key = "b", label = "C" } })
+	eq(offers(store, "Place"), "b,quest?")
+	eq(pcall(store.setLiveOptions, store, "Low", {}), false)
+end)
+
+test("numbers that follow each other are repaired on load and move together", function()
+	local _, store, report = liveMachine({ Low = 60 })
+	eq(store:get("Back"), 80)
+	eq(table.concat(report.adjusted, ","), "Back")
+	local heard = {}
+	store:onChanged("Low", function(value)
+		table.insert(heard, value .. "/" .. store:get("Back"))
+	end)
+	store:set("Back", 50)
+	eq(table.concat(heard, ","), "30/50")
+end)
+
 print(string.format("settings-store_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("settings-store_spec failed", 0)
