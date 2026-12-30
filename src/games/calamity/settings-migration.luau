@@ -60,6 +60,9 @@ local function migrateGoal(activities: { Schema.Option }, values: Values)
 	elseif #switches > 1 then
 		values.FarmGoal = "custom"
 	end
+	if values.FarmGoal == "raid" then
+		values.FarmRaidRuns = 0 -- the old switch had no limit
+	end
 	local on = queue
 	if #switches > 0 and values.FarmGoal == "custom" then
 		-- only what was on runs, in the player's own order when there is one
