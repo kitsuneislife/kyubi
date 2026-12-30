@@ -1004,6 +1004,13 @@ add({
 		label = "Hide players",
 		desc = "Other players are not drawn, only on your screen. They stay visible in a spar and while Auto Parry defends against players.",
 	},
+	{
+		id = "PerfBlackScreen",
+		type = "toggle",
+		default = false,
+		label = "Black screen",
+		desc = "For long runs: the game is not drawn, only what the script does. Everything goes on. Show the game on that screen turns it off.",
+	},
 })
 
 add({

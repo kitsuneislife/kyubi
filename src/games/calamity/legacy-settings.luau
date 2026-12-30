@@ -64,6 +64,7 @@ local FIELDS: { [string]: { string } } = {
 	PerfLowPower = { "perf", "lowPower" },
 	PerfFpsCap = { "perf", "fpsCap" },
 	PerfHidePlayers = { "perf", "hidePlayers" },
+	PerfBlackScreen = { "perf", "blackScreen" },
 }
 
 -- Sets that were one flag per key

@@ -146,6 +146,7 @@ return function(ctx)
 			lowPower  = false,
 			fpsCap    = 0,
 			hidePlayers = false,
+			blackScreen = false,
 		},
 		ui = {
 			autoReexec = false,

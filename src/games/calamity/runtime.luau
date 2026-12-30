@@ -101,6 +101,7 @@ return function(ctx)
 		PerfLowPower = perf,
 		PerfFpsCap = perf,
 		PerfHidePlayers = function() ctx.updateHiddenPlayers() end,
+		PerfBlackScreen = function(on) ctx.setBlackScreen(on) end,
 	}
 
 	-- ------------------------------------------------------------------ ctx.S
