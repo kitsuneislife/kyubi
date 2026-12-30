@@ -12,6 +12,7 @@ local GradeGate = require("../decide/grade-gate")
 local TALK_REACH, SETTLE = 9.5, 0.6 -- studs, seconds: the server must see us stand there (3.4)
 local TRIAL_RANGE = 120 -- studs around the assessment (design)
 local STATS_AGAIN = 60
+local STATS_MAX, STATS_MOVED = 60, 4 -- seconds on one spot (studs) without a point spent (design)
 local TALK_MAX = 32 -- seconds: just over the limit of the request itself
 local TRIAL_WAIT = 60 -- seconds without a trial or an opponent
 
@@ -205,11 +206,17 @@ local function newStats(s: Services, gate: any): any
 	function self.busy(): boolean
 		return false
 	end
-	function self.start() end
+	function self.start()
+		self._at = nil
+	end
 	function self.stop() end
 	function self.step(): Machine.Status
-		if not s.spendPoints() then
-			self._again = gate.now + STATS_AGAIN
+		local at, points = s.hands.me().at, gate.facts.points
+		if self._at == nil or points ~= self._points or s.hands.between(at, self._at) > STATS_MOVED then
+			self._at, self._points, self._since = at, points, gate.now
+		end
+		if not s.spendPoints() or gate.now - self._since >= STATS_MAX then
+			self._again, self._at = gate.now + STATS_AGAIN, nil
 		end
 		return { phase = "running", state = "SpendPoints", text = gate.blocker.text }
 	end
