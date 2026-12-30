@@ -19,7 +19,7 @@ local function eq(actual, expected, what)
 end
 
 local function setup()
-	local world = { now = 100, open = true, reason = nil, errors = {} }
+	local world = { now = 100, open = true, reason = nil, errors = {}, told = {} }
 	world.arb = Arbiter.new({
 		clock = function()
 			return world.now
@@ -29,6 +29,12 @@ local function setup()
 		end,
 		onError = function(owner, err)
 			table.insert(world.errors, owner .. ": " .. tostring(err))
+		end,
+		onEvent = function(owner, kind, a, b)
+			table.insert(world.told, table.concat({ owner, kind, tostring(a), tostring(b) }, " | "))
+			if world.failing then
+				error("no log")
+			end
 		end,
 	})
 	return world, world.arb
@@ -511,6 +517,35 @@ test("a claim whose lease was taken while it told the losers is refused", functi
 	eq(lease, nil)
 	eq(holder.owner, "Retreat")
 	eq(arb:holderOf("move").owner, "Retreat")
+end)
+
+test("each decision is told once, with its reason", function()
+	local world, arb = setup()
+	for _ = 1, 3 do
+		arb:claim(claim("A", Ladder.ACTIVITY, { "move" }))
+		arb:claim(claim("C", Ladder.ACTIVITY, { "move" }))
+	end
+	arb:claim(claim("B", Ladder.MANUAL, { "move" }))
+	arb:release("B")
+	arb:release("B")
+	eq(
+		table.concat(world.told, "\n"),
+		table.concat({
+			"A | take | A works | nil",
+			"C | wait | A works | nil",
+			"B | take | B works | nil",
+			"A | lose | preempted | B works",
+			"B | release | nil | nil",
+		}, "\n")
+	)
+end)
+
+test("a listener that fails changes no decision", function()
+	local world, arb = setup()
+	world.failing = true
+	assert(arb:claim(claim("A", Ladder.ACTIVITY, { "move" })), "claim")
+	arb:release("A")
+	eq(arb:holderOf("move"), nil)
 end)
 
 print(string.format("arbiter_spec: %d passed, %d failed", passed, failed))
