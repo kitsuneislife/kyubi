@@ -84,6 +84,10 @@ test("raid runs are a limit in a goal and a turn in the player's order", functio
 	eq(resolve("raid").arguments.raid.turn, false)
 	eq(resolve("custom").arguments.raid.turn, true)
 	eq(resolve("custom", { FarmQueueOn = { raid = true } }).arguments.raid.turn, false, "alone")
+	local none = { FarmRaidRuns = 0 }
+	eq(resolve("raid", none).arguments.raid.runs, 0, "no limit in the goal")
+	eq(resolve("custom", none).arguments.raid.runs, 1, "one raid, then the entries below")
+	eq(resolve("custom", { FarmRaidRuns = 0, FarmQueueOn = { raid = true } }).arguments.raid.runs, 0, "nobody to wait for")
 end)
 
 test("Reroll supplies its own order and arena", function()
