@@ -11,6 +11,7 @@ local JobObjectives = require("./job-objectives")
 local Readiness = require("../decide/readiness")
 
 local FOREVER = 900 -- seconds: a job has no time of its own; its states start over in themselves
+local CLOCK_AGAIN = 300 -- seconds to leave a phone that does not clock in, so that other goals get their turn
 local MIN_LOST, DEFAULT_RETURN, DEFAULT_RETREAT = 3, 70, 35
 
 export type Services = {
@@ -184,6 +185,9 @@ function AutoJob.new(services: Services): AutoJob
 		states = STATES,
 		next = JobFlow.next,
 		derive = JobFlow.derive,
+		cooldown = function()
+			return if self._machine:status().state == "ClockIn" then CLOCK_AGAIN else nil
+		end,
 	}, services.arbiter, self)
 	return self
 end

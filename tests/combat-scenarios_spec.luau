@@ -368,6 +368,18 @@ test("a fragile character leaves a crowd, but goes on fighting", function()
 	assert(far < 9, "a sturdy character left: " .. far)
 end)
 
+test("a job enemy that left its place is still found", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	local place = Vector3.new(-2900, 3, 3000)
+	s.startJob({ { kind = "curse", at = place } })
+	s.enemy({ at = place + Vector3.new(130, 0, 0) })
+	local since = now(s)
+	s.advance(90, function() return punches(s, since) > 0 end)
+	assert(punches(s, since) > 0, s.status())
+	clean(s)
+end)
+
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("combat-scenarios_spec failed", 0)

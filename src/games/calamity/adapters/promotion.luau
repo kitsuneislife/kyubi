@@ -145,6 +145,11 @@ return function(ctx)
 		return started
 	end
 
+	-- Leaves someone we could not reach or talk to alone for a while, so that the next one is asked
+	function Promotion.passOver(id, now)
+		tried[id] = now + GradeGate.askAgainAfter(true)
+	end
+
 	function Promotion.asking(now)
 		return Request.pending(vouch, now)
 	end

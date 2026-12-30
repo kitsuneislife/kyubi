@@ -576,7 +576,7 @@ test("a shrine that cannot be reached does not stop the farm", function()
 	s.toggle("FarmAutoPhoneJobs", true)
 	s.advance(60) -- the trip fails: below the lowest height the script flies to
 	local since = s.world.sched.now
-	s.advance(60)
+	s.advance(340) -- a phone without an answer is left alone for 300 s
 	assert(#s.called("Phone", "In", since) > 0, "never went on call: " .. s.status())
 	clean(s, "shrine")
 end)
@@ -591,7 +591,7 @@ test("a place to eat that cannot be reached does not stop the farm", function()
 	s.toggle("FarmAutoPhoneJobs", true)
 	s.advance(125) -- all four tries
 	local since = s.world.sched.now
-	s.advance(45)
+	s.advance(340)
 	assert(#s.called("Phone", "In", since) > 2, "never went on call: " .. s.status())
 	clean(s, "food")
 end)

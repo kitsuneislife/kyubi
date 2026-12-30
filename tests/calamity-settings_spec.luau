@@ -198,6 +198,11 @@ test("old switches become one goal", function()
 	eq(table.concat(open({ FarmAutoRaid = true, FarmAutoClanQuests = true }):get("FarmQueue"), ","), "raid,quests,boss,jobs,bounties,grounds,nearby")
 end)
 
+test("the old raid switch had no limit", function()
+	eq(open({ FarmAutoRaid = true }):get("FarmRaidRuns"), 0)
+	eq(open({ FarmAutoRaid = true, FarmAutoBoss = true }):get("FarmRaidRuns"), 1, "a turn in a queue")
+end)
+
 test("old priorities become the queue, without starting it", function()
 	local store = open({ FarmPriority1 = "Raids", FarmPriority3 = "None" })
 	eq(store:get("FarmGoal"), "off")

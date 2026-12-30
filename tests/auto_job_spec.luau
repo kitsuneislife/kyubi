@@ -269,6 +269,14 @@ test("clocks in, waits, rides, comes back and starts over", function()
 	eq(world.status.state, "ClockIn")
 end)
 
+test("a phone that never clocks in is set aside after one try, with its reason", function()
+	local world = setup()
+	world.run(33)
+	eq(world.status.phase, "setAside")
+	eq(world.status.why, "clocking in got no answer")
+	eq(world.status.secondsLeft, 300)
+end)
+
 test("fights back while waiting for a call", function()
 	local world = setup()
 	world.phone = "waiting"

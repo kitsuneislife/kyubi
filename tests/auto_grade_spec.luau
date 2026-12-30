@@ -49,6 +49,11 @@ local function setup()
 			person = function()
 				return world.person
 			end,
+			passOver = function(id)
+				did("passOver")
+				world.passed = id
+				world.person = world.other
+			end,
 			askForVouch = function(id, _now, done)
 				did("ask")
 				world.asked, world.answer = id, done
@@ -159,6 +164,45 @@ test("a refusal counts, and three stop it", function()
 	world.promo = table.clone(world.promo)
 	world.promo.Have, world.promo.Count = 1, 2
 	eq((world.ready("vouch")), true, "a vouch from elsewhere opens it again")
+end)
+
+test("someone out of reach, or who never answers, is passed over", function()
+	local world = setup()
+	world.other = { id = "nanami", name = "Nanami", at = 9 }
+	world.ready("vouch")
+	world.grade.vouch:start()
+	world.travel = "aside"
+	world.run("vouch", 0.1)
+	eq(world.passed, "gojo")
+	world.other, world.travel = nil, "arrived"
+	world.run("vouch", 1.2)
+	eq(world.asked, "nanami")
+	world.run("vouch", 33)
+	eq(world.passed, "nanami")
+	world.run("vouch", 5)
+	eq(world.status.phase, "done")
+	eq(world.did.ask, 1)
+end)
+
+test("a new run asks again after three refusals", function()
+	local world = setup()
+	world.grade.gate.asked = 3
+	world.grade.gate.have = 0
+	eq((world.ready("vouch")), false)
+	world.grade.vouch:newRun()
+	eq((world.ready("vouch")), true)
+end)
+
+test("an assessment that never begins does not hold the turn", function()
+	local world = setup()
+	world.promo.Assessing, world.note = true, ""
+	eq((world.ready("assess")), true)
+	world.grade.assess:start()
+	world.run("assess", 50)
+	eq(world.status.phase, "running")
+	world.run("assess", 15)
+	eq(world.status.phase, "setAside")
+	eq(world.status.why, "the assessment has not begun")
 end)
 
 test("another route is said, never guessed", function()

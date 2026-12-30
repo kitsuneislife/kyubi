@@ -4,6 +4,7 @@
 -- rang while paused, or a job lost to a disconnect all land in the right state.
 
 local AFTER_JOB = 1.8 -- seconds after a job before clocking in (3.4)
+local CLOCK_IN_MAX = 28 -- seconds without an answer: the phone adapter sends four requests in that time
 
 export type Record = {
 	done: number, -- jobs finished this run, won or not
@@ -123,7 +124,7 @@ function JobFlow.derive(state: string, facts: Facts): string?
 	return if state == "WaitCall" and facts.phone == "waiting" then nil else "Check"
 end
 
-function JobFlow.next(state: string, facts: Facts, _elapsed: number): (string?, string?)
+function JobFlow.next(state: string, facts: Facts, elapsed: number): (string?, string?)
 	local position = JobFlow.position(facts)
 	if position then
 		return position, if position ~= state then "the game moved on" else nil
@@ -147,8 +148,12 @@ function JobFlow.next(state: string, facts: Facts, _elapsed: number): (string?, 
 		elseif facts.sinceJob >= AFTER_JOB then
 			return "ClockIn", "ready"
 		end
-	elseif state == "ClockIn" and facts.phone == "waiting" then
-		return "WaitCall", "clocked in"
+	elseif state == "ClockIn" then
+		if facts.phone == "waiting" then
+			return "WaitCall", "clocked in"
+		elseif elapsed >= CLOCK_IN_MAX then
+			return "Retry", if facts.note ~= "" then facts.note else "clocking in got no answer"
+		end
 	end
 	return nil, nil
 end
