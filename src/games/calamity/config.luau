@@ -45,7 +45,7 @@ return function(ctx)
 			extraRange        = 2.2,
 			range             = 52,
 			-- Clean buyer-friendly target groups
-			parryPlayers      = true,
+			parryPlayers      = false, -- PvE script: the user turns it on
 			parryNpcs         = true,
 			parryCurses       = true,
 			parryShikigami    = true,
@@ -78,7 +78,7 @@ return function(ctx)
 			speedEnabled  = false,
 			walkSpeed     = 42,                        -- Capped <= 65 (Ground FastRunSpeed=42, Sprint+Agility)
 			tweenSpeed    = 74,                        -- Capped <= 92 (Nue sustained flight speed 74..96.2)
-			travelMode    = "Teleport",                -- "Teleport" | "Fly"
+			travelMode    = "Fly",                     -- "Teleport" | "Fly"
 			tweenTarget   = "[Quest] Current Objective",
 		},
 		farm = {

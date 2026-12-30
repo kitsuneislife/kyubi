@@ -2,6 +2,7 @@
 -- Over 800 lines: moved verbatim by the split (ARC-5 exception).
 return function(ctx)
 	local farm = ctx.farm
+	local EscortRules = require("./escort-rules")
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local LocalPlayer = ctx.LocalPlayer
@@ -576,14 +577,9 @@ return function(ctx)
 		local ents = world and world:FindFirstChild("Entities")
 		if ents then
 			for _, m in ipairs(ents:GetChildren()) do
-				if m:IsA("Model") and (
-					m:GetAttribute("MissionEscort") == myRun
-					or m:GetAttribute("Faction") == "Ally"
-					or m:GetAttribute("EscortKind") ~= nil
-					or m:GetAttribute("Ally") == true
-					or m:GetAttribute("Escort") == true
-					or m:GetAttribute("EscortOf") == myRun
-				) then
+				if m:IsA("Model")
+					and EscortRules.isOwn(m:GetAttribute("MissionEscort"), m:GetAttribute("EscortOf"), myRun)
+				then
 					escortModel = m
 					local p = Movement.getModelPos(m)
 					if p then
@@ -618,10 +614,6 @@ return function(ctx)
 		LEG         = 150, -- studs planned at once
 		LEG_SEC     = 12,
 		SPEED       = 38,  -- allies run at up to 46 (Escort.Follow.RunMost)
-		GAP_WAIT    = 42,
-		GAP_OK      = 22,
-		GAP_FETCH   = 90,
-		WAIT_SEC    = 8,
 	}
 
 	-- Ground point one leg closer to the exit; every failed path turns it a little
@@ -684,18 +676,13 @@ return function(ctx)
 		local ep = missionState.escortPath
 		local gap = escortAlly.dist
 
-		if dist <= 9.5 then
-			MissionNav.stopAndLand(myChar, myHrp, true)
-			Automation.status = ("At exit, waiting for ally (%dm)"):format(math.floor(gap + 0.5))
-			Automation.jobSummary = "Escort: waiting at exit"
-			return true, true
-		end
-
 		-- The ally runs after us but is never pulled along, so wait when they drop back and fetch them if that takes long
-		ep.waiting = gap > (ep.waiting and ESCORT.GAP_OK or ESCORT.GAP_WAIT)
+		local atExit = dist <= 9.5
+		ep.waiting = EscortRules.isBehind(gap, ep.waiting == true, atExit)
+		if ep.waiting then ep.waitSince = ep.waitSince or now else ep.waitSince = nil end
+		local move = EscortRules.move(gap, ep.waiting, ep.waitSince and now - ep.waitSince or 0, atExit)
 		if ep.waiting then
-			ep.waitSince = ep.waitSince or now
-			if gap > ESCORT.GAP_FETCH or now - ep.waitSince > ESCORT.WAIT_SEC then
+			if move == "fetch" then
 				ep.wps = nil
 				MissionNav.travelTo(myChar, myHrp, escortAlly.pos, dt, { lift = 0, yOffset = 2.2 })
 				Automation.status = ("Going back for the ally (%dm)"):format(math.floor(gap + 0.5))
@@ -706,7 +693,12 @@ return function(ctx)
 			Automation.jobSummary = ("Escort: ally %dm behind"):format(math.floor(gap + 0.5))
 			return true, true
 		end
-		ep.waitSince = nil
+		if move == "leave" then
+			MissionNav.stopAndLand(myChar, myHrp, true)
+			Automation.status = ("At exit, waiting for ally (%dm)"):format(math.floor(gap + 0.5))
+			Automation.jobSummary = "Escort: waiting at exit"
+			return true, true
+		end
 
 		-- Plan one leg at a time: a path across the whole map fails
 		if not ep.computing and (not ep.wps or ep.idx > #ep.wps or now - ep.at > ESCORT.LEG_SEC) then
