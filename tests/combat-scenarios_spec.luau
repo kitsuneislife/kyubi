@@ -140,6 +140,54 @@ test("does not leave a boss fight that shows no boss for a moment", function()
 	clean(s)
 end)
 
+test("waiting for a call fights back when hit", function()
+	for _, queued in { false, true } do
+		local s = booted()
+		if queued then
+			s.toggle("FarmEnabled", true)
+			s.option("FarmPriority1", "Phone Jobs")
+			for i = 2, 5 do s.option("FarmPriority" .. i, "None") end
+		else
+			s.toggle("FarmAutoPhoneJobs", true)
+		end
+		s.attribute("PhoneState", "waiting")
+		s.advance(3)
+		s.enemy({ at = s.position() + Vector3.new(6, 0, 0) })
+		inCombat(s, true)
+		local since = now(s)
+		for i = 1, 3 do
+			myHealth(s, 100 - 8 * i)
+			s.advance(5)
+		end
+		assert(punches(s, since) > 0, "stood still while hit, queued " .. tostring(queued))
+		clean(s)
+	end
+end)
+
+test("a veil needs no more energy than the character can hold", function()
+	local s = booted()
+	s.attribute("MaxCursedEnergy", 30)
+	s.attribute("CursedEnergy", 30)
+	local at = s.position()
+	s.attribute("QuestBook", ('{"q":[{"id":"v","s":1,"k":"veil","ti":"Veil","p":{"a":[%.1f,%.1f,%.1f],"n":"there"},"rows":[]}],"o":[],"t":"v"}'):format(at.X, at.Y, at.Z))
+	s.toggle("FarmAutoClanQuests", true)
+	s.advance(15)
+	assert(not s.status():find("Charging CE", 1, true), s.status())
+	clean(s)
+end)
+
+test("a job enemy that left its place is still found", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	local place = Vector3.new(-2900, 3, 3000)
+	s.startJob({ { kind = "curse", at = place } })
+	s.enemy({ at = place + Vector3.new(130, 0, 0) })
+	local since = now(s)
+	s.advance(90, function() return punches(s, since) > 0 end)
+	assert(punches(s, since) > 0, s.status())
+	clean(s)
+end)
+
 test("a long trip to the enemy is not time without damage", function()
 	local s = booted()
 	s.toggle("FarmAutoPhoneJobs", true)
