@@ -40,6 +40,10 @@ export type Report = {
 	adjusted: { string }, -- ids whose saved value was not valid any more
 }
 
+-- One option as the UI shows it. Not available: chosen before, or listed here, but the
+-- game does not offer it now.
+export type Offer = { key: string, label: string, available: boolean, about: string?, risk: string? }
+
 type Listener = (value: any, id: string) -> ()
 
 type StoreData = {
@@ -48,6 +52,7 @@ type StoreData = {
 	_defaults: Values,
 	_unknown: Values,
 	_missing: { [string]: string },
+	_live: { [string]: { Schema.Option } }, -- options the game gave, by setting
 	_listeners: { [string]: { Listener } },
 	_locked: string?,
 	_dirtyAt: number?,
@@ -131,6 +136,15 @@ function SettingsStore._accept(self: Store, values: Values): { string }
 			self._unknown[id] = raw
 		end
 	end
+	local moved = Schema.settle(self._options.schema, function(id)
+		return self:get(id)
+	end)
+	for id, value in moved do
+		self._values[id] = value
+		if not table.find(adjusted, id) then
+			table.insert(adjusted, id)
+		end
+	end
 	table.sort(adjusted)
 	return adjusted
 end
@@ -197,6 +211,7 @@ function SettingsStore.open(options: Options): (Store, Report)
 		_defaults = defaults,
 		_unknown = {},
 		_missing = {},
+		_live = {},
 		_listeners = {},
 		_locked = nil,
 		_dirtyAt = nil,
@@ -235,17 +250,150 @@ function SettingsStore.set(self: Store, id: string, raw: any): (any, string?)
 	if Schema.equals(entry, before, value) then
 		return before, problem
 	end
-	self._values[id] = value
+	-- other settings may have to follow, such as "return at" after "retreat below"
+	local changed = Schema.settle(self._options.schema, function(key)
+		return self:get(key)
+	end, id, value)
+	for key, new in changed do
+		self._values[key] = new
+	end
 	self._dirtyAt = self._options.clock()
+	for key in changed do
+		self:_notify(key)
+	end
+	return value, problem
+end
+
+function SettingsStore._notify(self: Store, id: string)
 	for _, listener in table.clone(self._listeners[id] or {}) do
 		-- one broken row must not keep the others from updating
-		local ok, err = pcall(listener, value, id)
+		local ok, err = pcall(listener, self:get(id), id)
 		local onError = self._options.onError
 		if not ok and onError then
 			onError(id, err)
 		end
 	end
-	return value, problem
+end
+
+local function declared(entry: Schema.Entry, key: string): Schema.Option?
+	for _, option in entry.options or {} do
+		if option.key == key then
+			return option
+		end
+	end
+	return nil
+end
+
+-- The option of the game that a saved key means: the same key, or one whose label or older
+-- label is what was saved or what this version calls it.
+local function liveOption(entry: Schema.Entry, live: { Schema.Option }, key: string): Schema.Option?
+	local known = declared(entry, key)
+	local function sameName(name: string): boolean
+		return name == key
+			or (known ~= nil and (name == known.label or (known.was ~= nil and table.find(known.was, name) ~= nil)))
+	end
+	for _, option in live do
+		if option.key == key then
+			return option
+		end
+	end
+	for _, option in live do
+		if sameName(option.label) then
+			return option
+		end
+		for _, name in option.was or {} do
+			if sameName(name) then
+				return option
+			end
+		end
+	end
+	return nil
+end
+
+-- Gives a dynamic setting the options the game has now; nil when the list is not known.
+-- Values saved by name get the game's key. Nothing the player chose is ever dropped.
+function SettingsStore.setLiveOptions(self: Store, id: string, options: { Schema.Option }?)
+	local entry = self:_entry(id)
+	if not entry.dynamic then
+		error("setting has a fixed list: " .. id, 2)
+	end
+	if not options then
+		self._live[id] = nil
+		return
+	end
+	local live: { Schema.Option } = {}
+	local seen: { [string]: boolean } = {}
+	for _, option in options do
+		-- comes from the game, so one odd entry must not cost the rest
+		if type(option.key) == "string" and option.key ~= "" and type(option.label) == "string" and not seen[option.key] then
+			seen[option.key] = true
+			table.insert(live, option)
+		end
+	end
+	self._live[id] = live
+	local function translate(value: any): any
+		if entry.type == "choice" then
+			local option = liveOption(entry, live, value)
+			return if option then option.key else value
+		end
+		local out: { [string]: boolean } = {}
+		for key in value do
+			local option = liveOption(entry, live, key)
+			out[if option then option.key else key] = true
+		end
+		return table.freeze(out)
+	end
+	local before = self:get(id)
+	self._defaults[id] = translate(self._defaults[id])
+	local saved = self._values[id]
+	if saved ~= nil then
+		local new = translate(saved)
+		if not Schema.equals(entry, saved, new) then
+			self._values[id] = new
+			self._dirtyAt = self._options.clock()
+		end
+	end
+	if not Schema.equals(entry, before, self:get(id)) then
+		self:_notify(id)
+	end
+end
+
+-- The options to show for a choice, set or order: the game's, then the listed ones it lacks,
+-- then what the player chose that nobody lists any more.
+function SettingsStore.optionsFor(self: Store, id: string): { Offer }
+	local entry = self:_entry(id)
+	local live = self._live[id]
+	local offers: { Offer } = {}
+	local shown: { [string]: boolean } = {}
+	local function offer(key: string, option: Schema.Option?, available: boolean)
+		if not shown[key] then
+			shown[key] = true
+			table.insert(offers, {
+				key = key,
+				label = if option then option.label else key,
+				available = available,
+				about = if option then option.about else nil,
+				risk = if option then option.risk else nil,
+			})
+		end
+	end
+	for _, option in live or {} do
+		offer(option.key, option, true)
+	end
+	for _, option in entry.options or {} do
+		if not live then
+			offer(option.key, option, true)
+		elseif not liveOption(entry, live, option.key) then
+			offer(option.key, option, false)
+		end
+	end
+	if entry.dynamic then
+		local value = self:get(id)
+		for _, key in if entry.type == "set" then Schema.toStored(entry, value) else { value } do
+			offer(key, nil, false)
+		end
+	end
+	return offers
 end
 
 -- Calls `listener(value, id)` after each change. Returns a function that stops it.
@@ -271,7 +419,7 @@ function SettingsStore.setMissingHook(self: Store, hook: string, text: string?)
 	self._missing[hook] = text :: any
 end
 
--- Whether the row is usable, has an effect now, and why not (SET-9).
+-- Whether the row belongs on screen, is usable, has an effect now, and why not (SET-9).
 function SettingsStore.status(self: Store, id: string): Schema.RowStatus
 	return Schema.status(self._options.schema, id, function(key)
 		return self:get(key)

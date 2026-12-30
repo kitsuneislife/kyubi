@@ -148,6 +148,123 @@ test("a broken schema is refused", function()
 	assert(Schema.new({ distance }))
 end)
 
+local function named(id, e)
+	local out = table.clone(e)
+	out.id = id
+	return out
+end
+
+test("a dynamic setting keeps keys nobody listed", function()
+	local e = entry("set", { "jogo" }, { options = OPTIONS, dynamic = true })
+	local value, problem = Schema.validate(e, { "zeta", "jogo", "alpha", "", 5 })
+	eq(table.concat(Schema.toStored(e, value), ","), "jogo,alpha,zeta")
+	assert(problem, "an empty or numeric key is still refused")
+	eq(Schema.equals(e, value, Schema.validate(e, { "jogo", "zeta" })), false)
+	check(entry("choice", "jogo", { options = OPTIONS, dynamic = true }), "zeta", "zeta")
+	assert(Schema.new({ entry("set", {}, { dynamic = true }) }), "it may start without options")
+end)
+
+local function modes()
+	return {
+		named("Mode", entry("choice", "off", { options = { { key = "off", label = "Off" }, { key = "own", label = "Own" }, { key = "boss", label = "Boss" } } })),
+		named("Own", entry("set", { "jogo" }, { options = OPTIONS, shownFor = { { id = "Mode", is = { "own" } } } })),
+		named("Row", entry("number", 1, { min = 0, max = 5, step = 1, shownFor = { { id = "Mode", is = { "boss" } }, { id = "Own", is = { "jogo" } } } })),
+		named("Fly", entry("toggle", false, { conflicts = { { id = "Mode", winner = "Fly", text = "Flying" } } })),
+		named("Boost", entry("toggle", false, { conflicts = { { id = "Mode", winner = "Mode", text = "Waits" } } })),
+	}
+end
+
+test("a row is shown only for the choices it belongs to", function()
+	local schema = Schema.new(modes())
+	local values = { Mode = "off", Own = { jogo = true }, Row = 1, Fly = false, Boost = false }
+	local function status(id)
+		return Schema.status(schema, id, function(key)
+			return values[key]
+		end)
+	end
+	eq(status("Mode").shown, true)
+	eq(status("Row").shown, false, "its set is hidden too, so it does not count")
+	eq(status("Row").effective, false)
+	values.Mode = "boss"
+	eq(status("Row").shown, true)
+	eq(status("Own").shown, false)
+	values.Mode = "own"
+	eq(status("Row").effective, true)
+	values.Own = {}
+	eq(status("Row").shown, false)
+end)
+
+test("a choice with an off option takes part in conflicts", function()
+	local schema = Schema.new(modes())
+	local values = { Mode = "off", Own = {}, Row = 1, Fly = true, Boost = true }
+	local function status(id)
+		return Schema.status(schema, id, function(key)
+			return values[key]
+		end)
+	end
+	eq(status("Mode").text, nil, "off loses to nothing")
+	eq(status("Boost").effective, true)
+	values.Mode = "boss"
+	eq(status("Mode").text, "Flying")
+	eq(status("Boost").text, "Waits")
+end)
+
+local function limits()
+	return {
+		named("Low", entry("number", 35, { min = 10, max = 60, step = 1 })),
+		named("Rest", entry("number", 45, { min = 10, max = 80, step = 1, atLeast = { id = "Low", plus = 0 } })),
+		named("Back", entry("number", 70, { min = 40, max = 100, step = 1, atLeast = { id = "Low", plus = 20 } })),
+	}
+end
+
+test("numbers that follow each other move, the one just set stays", function()
+	local schema = Schema.new(limits())
+	local function settle(id, value)
+		local values = { Low = 35, Rest = 45, Back = 70 }
+		for key, new in Schema.settle(schema, function(key)
+			return values[key]
+		end, id, value) do
+			values[key] = new
+		end
+		return `{values.Low} {values.Rest} {values.Back}`
+	end
+	eq(settle("Low", 40), "40 45 70")
+	eq(settle("Low", 60), "60 60 80")
+	eq(settle("Rest", 20), "20 20 70")
+	eq(settle("Back", 40), "20 45 40")
+end)
+
+test("a reference that cannot work is refused", function()
+	local changes = {
+		function(m) m[3].shownFor[1].is = { "gone" } end,
+		function(m) m[3].shownFor[1].id = "Fly" end,
+		function(m) m[1].shownFor = { { id = "Mode", is = { "own" } } } end,
+		function(m) m[3].shownFor[1].id = "Gone" end,
+		function(m) m[4].conflicts[1].id = "Row" end,
+		function(m) m[4].key = "Row" end,
+		function(m) m[3].dynamic = true end,
+		function(m) m[1].dynamic, m[1].default = true, "gone" end,
+	}
+	for index, change in changes do
+		local list = modes()
+		change(list)
+		eq(pcall(Schema.new, list), false, "modes " .. index)
+	end
+	changes = {
+		function(l) l[3].atLeast.plus = 41 end,
+		function(l) l[2].max = 50 end,
+		function(l) l[2].min = 5 end,
+		function(l) l[3].default = 50 end,
+		function(l) l[1].atLeast = { id = "Back", plus = 0 } end,
+		function(l) l[2].atLeast.id = "Gone" end,
+	}
+	for index, change in changes do
+		local list = limits()
+		change(list)
+		eq(pcall(Schema.new, list), false, "limits " .. index)
+	end
+end)
+
 local function rows()
 	local schema = Schema.new({
 		{ id = "Farm", type = "toggle", default = false, label = "Boss farm", desc = "d" },
