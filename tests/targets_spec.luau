@@ -132,6 +132,12 @@ test("the target is kept until another is 25% better", function()
 	eq(Targets.pick(close, { radius = 1 }), nil)
 end)
 
+test("self-defense finishes the enemy it started on", function()
+	local foe = { { id = "a", distance = 10 } }
+	eq((Targets.pick(foe, { radius = 85, current = "a", onlyHurtUs = true }) or {}).id, "a")
+	eq(Targets.pick(foe, { radius = 85, current = "b", onlyHurtUs = true }), nil)
+end)
+
 test("self-defense ignores passers-by, also when alone with them", function()
 	local options = { radius = 85, onlyHurtUs = true }
 	eq(Targets.pick({ { id = "a", distance = 3 } }, options), nil)
