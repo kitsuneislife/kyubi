@@ -208,7 +208,13 @@ return function(ctx)
 			local toggle = ctx.Toggles[id]
 			return toggle ~= nil and toggle.Value == true
 		end)
-		if not goal then
+		if goal == "reroll" then
+			-- its plan has no way into the goals yet, and it must not end a life while nothing levels the character
+			goals:stop("Off")
+			ctx.Toggles.FarmReroll:SetValue(false)
+			ctx.notify("Reroll Farm", "Not available in this version yet.", 8)
+			return
+		elseif not goal then
 			goals:stop("Off")
 			return
 		end

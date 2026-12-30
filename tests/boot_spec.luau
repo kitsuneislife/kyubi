@@ -645,6 +645,34 @@ test("a setting has one value: in the store, the old modules, the menu and the f
 	assert(again.ctx().S.farm.distance == 9 and again.library.Options.GuardStaffAction.Value == "Hop", "not restored")
 	clean(again, "restore")
 end)
+test("only the teleport into a raid starts the goal again", function()
+	local s = booted()
+	local ctx = s.ctx()
+	ctx.store:set("FarmGoal", "raid")
+	ctx.store:set("ParryEnabled", true)
+	s.advance(4)
+	assert(not ctx.goals:running(), "choosing a goal started it")
+	ctx.goals:start()
+	s.tree.setAttr(s.world.player, "InRaid", "x")
+	s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	local files = {}
+	for name, text in s.store.files do
+		text = string.gsub(text, "harness%-job", "another server")
+		files[name] = string.gsub(text, '"at":%s*(%d+)', function(at)
+			return '"at":' .. tonumber(at) - 60 -- each fake world starts its clock anew
+		end)
+	end
+	local store = Scenario.newStore()
+	store.files = files
+	local arrived = booted({ store = store }).ctx()
+	assert(arrived.goals:running() and arrived.store:get("FarmGoal") == "raid", "the goal did not carry on")
+	assert(arrived.S.parry.enabled, "parry did not carry on")
+	local later = Scenario.newStore() -- the record is gone once used
+	later.files = store.files
+	local again = booted({ store = later }).ctx()
+	assert(again.store:get("FarmGoal") == "raid" and not again.goals:running(), "a saved goal started by itself")
+	assert(not again.S.parry.enabled, "parry started by itself")
+end)
 test("what fights or moves is off on a new run, also when it was saved on", function()
 	local s = booted()
 	s.toggle("ParryEnabled", true)
