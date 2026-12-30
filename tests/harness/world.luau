@@ -21,6 +21,7 @@ local ABSENT = {}
 for _, name in
 	{
 		"syn", "fluxus", "http", "http_request", "Clipboard", "toclipboard", "set_clipboard", "queueonteleport",
+		"clear_teleport_queue", "clearteleportqueue",
 		"get_signal_cons", "getconnections", "firesignal", "hookmetamethod", "hookfunction", "getrawmetatable", "setreadonly",
 		"make_writeable", "sethiddenproperty", "setsimulationradius", "getexecutorname", "iscclosure", "islclosure",
 		"syn_context_set", "protect_gui", "getsynasset", "set_thread_identity", "get_thread_identity", "setidentity", "getidentity", "setthreadcontext", "set_thread_context", "getcustomasset", "fireclickdetector", "firetouchinterest",
@@ -243,6 +244,7 @@ local function defineServices(world, tree, sched)
 	recorded("VirtualUser", { "CaptureController", "ClickButton2", "KeyDown", "KeyUp", "SetKeyDown", "SetKeyUp", "Button1Down", "Button1Up", "Button2Down", "Button2Up" })
 	recorded("VirtualInputManager", { "SendKeyEvent", "SendMouseButtonEvent", "SendMouseMoveEvent" })
 	recorded("TeleportService", { "Teleport", "TeleportToPlaceInstance" })
+	C.TeleportService.signals = { "TeleportInitFailed" }
 	C.Stats = { base = "Instance" }
 	C.StatsItem = {
 		base = "Instance",

@@ -55,6 +55,30 @@ return function(hub)
             end
             if need("makefolder") then set("makefolder", function() end) end
         end
+        -- One write, read and delete now, so the player learns early that settings will be lost. Fails with the in-memory store, a missing function or a folder without permission.
+        local saves = not genv.KyubiVirtualFS and pcall(function()
+            local probe, text = "KyubiProbe.txt", tostring(os.time())
+            genv.writefile(probe, text)
+            local back = genv.readfile(probe)
+            if type(genv.delfile) == "function" then pcall(genv.delfile, probe) end
+            assert(back == text)
+        end)
+        if not saves and not genv.KyubiSaveWarned then
+            genv.KyubiSaveWarned = true
+            task.spawn(function()
+                for _ = 1, 10 do -- SetCore throws until Roblox's own interface is ready
+                    local shown = pcall(function()
+                        game:GetService("StarterGui"):SetCore("SendNotification", {
+                            Title = "Kyubi",
+                            Text = "This executor cannot save files. Your settings last until you leave.",
+                            Duration = 10,
+                        })
+                    end)
+                    if shown then return end
+                    task.wait(1)
+                end
+            end)
+        end
 
         -- metatable hook built from the lower-level functions, when only hookmetamethod itself is missing
         if need("hookmetamethod") and type(genv.getrawmetatable) == "function" and (type(genv.setreadonly) == "function" or type(genv.make_writeable) == "function") then

@@ -345,6 +345,97 @@ test("executing again replaces the running copy", function()
 	noLeftovers(s)
 end)
 
+test("closing lets the loader start again, but only the loader's own copy does", function()
+	local store = Scenario.newStore()
+	local mark = { job = "harness-job" }
+	store.genv.KyubiLoaded = mark
+	local s = booted({ store = store })
+	local close = store.genv.KyubiHubUnload
+	assert(store.genv.KyubiLoaded == mark, "the running copy lost its mark")
+	s.unload()
+	assert(store.genv.KyubiLoaded == nil, "the loader would still say it is running")
+	local newer = { job = "harness-job" }
+	store.genv.KyubiLoaded = newer
+	close("again")
+	assert(store.genv.KyubiLoaded == newer, "an old copy cleared the mark of the new one")
+	clean(s, "close")
+end)
+
+-- What the player was told through Roblox's own notifications
+local function told(s, words: string): number
+	local count = 0
+	for _, call in s.world.calls do
+		if call.name == "StarterGui" and call.args[2] and string.find(tostring(call.args[2].Text), words, 1, true) then
+			count += 1
+		end
+	end
+	return count
+end
+-- Files ---------------------------------------------------------------------------------------------------
+test("working files: no warning and no probe left", function()
+	local s = booted()
+	assert(told(s, "cannot save files") == 0)
+	for path in s.store.files do
+		assert(not string.find(path, "Probe", 1, true), "left " .. path)
+	end
+end)
+for name, functions in
+	{
+		["missing"] = { writefile = false, readfile = false },
+		["write only missing"] = { writefile = false },
+		["throwing"] = {
+			writefile = function()
+				error("no permission")
+			end,
+		},
+	}
+do
+	test("file functions " .. name .. ": the player is told once", function()
+		local store = Scenario.newStore()
+		for key, value in functions do
+			store.genv[key] = value
+		end
+		local s = booted({ store = store })
+		s.execute()
+		assert(told(s, "cannot save files") == 1, "told " .. told(s, "cannot save files") .. " times")
+	end)
+end
+
+-- Teleports that fail -------------------------------------------------------------------------------------
+local function teleportFails(s)
+	s.tree.fire(s.world.services.TeleportService, "TeleportInitFailed", s.world.player, Scenario.Enum.TeleportResult.GameFull, "The server is full", 1, nil)
+end
+test("a failed teleport is disarmed and the player is told", function()
+	local store = Scenario.newStore()
+	store.genv.KyubiHubReloadUrl = "https://example.invalid/kyubi"
+	store.genv.clear_teleport_queue = function()
+		table.clear(store.queued)
+	end
+	local s = booted({ store = store })
+	local function start()
+		s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	end
+	start()
+	assert(#store.queued == 1, "the reload was not queued")
+	teleportFails(s)
+	assert(#store.queued == 0, "still armed")
+	assert(told(s, "Could not change server: The server is full") == 1, "the player was not told")
+	start()
+	assert(#store.queued == 1, "the next teleport was not armed")
+	clean(s, "failed teleport")
+end)
+test("a failed teleport keeps what others queued", function()
+	local store = Scenario.newStore()
+	store.genv.KyubiLoaded = { job = "harness-job" } -- the loader queued itself
+	store.genv.clear_teleport_queue = function()
+		table.clear(store.queued)
+	end
+	table.insert(store.queued, "loader")
+	local s = booted({ store = store })
+	s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	teleportFails(s)
+	assert(#store.queued == 1)
+end)
 -- Situations --------------------------------------------------------------------------------------------
 test("raid: goes to the ring, starts, fights, votes to skip", function()
 	local s = booted()

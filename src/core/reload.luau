@@ -65,10 +65,12 @@ return function(hub)
     -- so Money Grind and the rest never came back after a teleport. The queued script has the same shape as the test that worked on Delta (DeltaReloadTest.lua):
     -- wait for the game, then the hub's own reload loader (getgenv().KyubiHubReloadUrl, set by the loader line, or the saved file). It is queued when a teleport starts, and not while a feature with its own resume payload is on.
     -- Skipped when src/loader.luau started the hub (getgenv().KyubiLoaded; it re-runs the hub itself) or getgenv().KyubiNoAutoReload is set. The payload shares the KyubiPayloadJob guard with the Mentor payload.
+    local lastQ = -100
+    local armed = false -- arm() queued a reload for a teleport that has not happened yet
+    local earlyCode = nil -- the early reload in the queue (Volt, below)
     ;(function()
         local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
         if not q then return end
-        local lastQ = -100
         local function rnote(t) -- diagnostics (Tweaks 633): says on screen what the reload did at the start of a teleport
             pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Kyubi reload", Text = t, Duration = 4 }) end)
         end
@@ -93,12 +95,30 @@ return function(hub)
             -- an executor that also runs the hub from autoexec already has a hub in the new server: starting a second one would unload the first, so wait and do nothing then
             local guard = "repeat task.wait() until game:IsLoaded()\nlocal t0 = os.clock()\nwhile os.clock() - t0 < 8 do\n    local okH, g = pcall(getgenv)\n    if okH and g and g.KyubiHubJobId == game.JobId and g.KyubiHubUnload then return end\n    task.wait(0.5)\nend\n"
             local okQ, errQ = pcall(q, guard .. code)
+            armed = armed or okQ
             rnote(okQ and "queued for the next server" or ("queue call failed: " .. tostring(errQ):sub(1, 80)))
         end
         track(LocalPlayer.OnTeleport:Connect(function(st)
             if st == Enum.TeleportState.Started then arm() end
         end))
     end)()
+
+    -- A teleport that failed: take our reload out of the queue and say why. Clearing drops every entry, so it happens only when arm() queued one,
+    -- and the early reload goes back in. Without a clear function the entry stays; KyubiPayloadJob lets only one start per server.
+    track(game:GetService("TeleportService").TeleportInitFailed:Connect(function(player, result, message)
+        if player ~= LocalPlayer then return end
+        local clear = clear_teleport_queue or clearteleportqueue
+        if armed and clear and pcall(clear) then
+            local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+            if earlyCode and q then pcall(q, earlyCode) end
+        end
+        armed = false
+        lastQ = -100
+        local reason = type(message) == "string" and message ~= "" and message or (typeof(result) == "EnumItem" and result.Name) or "unknown reason"
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Kyubi", Text = "Could not change server: " .. reason, Duration = 8 })
+        end)
+    end))
 
     -- Volt (Tweaks 630): your VoltReloadTest worked because it queued the script well BEFORE the teleport. The generic reload above queues when the teleport has already started;
     -- ASSUMED: Volt reads its queue before that point, so that late queue is lost there. On Volt (or with getgenv().KyubiEarlyQueue = true) the reload is queued early instead,
@@ -134,6 +154,7 @@ return function(hub)
                     }, "\n")
                     local okQ = pcall(q, guard .. code)
                     if okQ then
+                        earlyCode = guard .. code
                         pcall(function()
                             game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Kyubi", Text = "Reload queued for the next teleport", Duration = 3 })
                         end)

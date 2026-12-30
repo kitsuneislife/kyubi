@@ -170,6 +170,63 @@ test("a job that waits does not overlap itself or block the others", function()
 	eq(started, 2)
 end)
 
+test("a job that has not returned after 10 s is named once per run", function()
+	local world = setup()
+	local thread
+	world.scheduler:add({
+		name = "stuck",
+		rate = 10,
+		run = function()
+			thread = coroutine.running()
+			coroutine.yield()
+		end,
+	})
+	world.add("other", 10)
+	world.frames(9, 1)
+	eq(#world.log:entries(), 0, "too early")
+	world.frames(20, 1)
+	local entries = world.log:entries()
+	eq(#entries, 1)
+	eq(entries[1].feature, "stuck")
+	eq(entries[1].count, 1)
+	assert(string.find(entries[1].message, "has not returned after 10 s", 1, true), entries[1].message)
+	eq(world.log:stoppedText("stuck"), nil)
+	coroutine.resume(thread)
+	world.frames(20, 1)
+	eq(entries[1].count, 2, "the next run is watched too")
+end)
+
+test("stats count runs, errors and time per job", function()
+	local world = setup()
+	local cost = 0.001
+	world.scheduler:add({
+		name = "scan",
+		rate = 1,
+		run = function()
+			world.now += cost
+			cost += 0.002
+		end,
+	})
+	world.scheduler:add({ name = "bad", rate = 1, run = function()
+		error("boom")
+	end })
+	world.scheduler:add({ name = "call", rate = 1, run = coroutine.yield })
+	world.frames(2, 1)
+	world.frames(1, 0.5)
+	local by = {}
+	for _, stat in world.scheduler:stats() do
+		by[stat.name] = stat
+	end
+	eq(by.scan.runs, 2)
+	eq(by.scan.errors, 0)
+	near(by.scan.average, 0.002, 1e-6, "average")
+	near(by.scan.worst, 0.003, 1e-6, "worst")
+	eq(by.scan.waiting, nil)
+	eq(by.bad.errors, 2)
+	eq(by.call.runs, 1)
+	near(by.call.waiting, 1.5, 0.1, "waiting")
+end)
+
 test("pausing one job or all of them leaves the paused time out of dt", function()
 	local world = setup()
 	local job = world.add("a", 10)
