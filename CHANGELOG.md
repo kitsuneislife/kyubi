@@ -11,15 +11,26 @@ Fixed | Calamity | Auto Pick Up Core | After a boss dies it now triggers the rem
 
 ## All features
 
-Every toggle, button, slider, dropdown and page label, gathered from the script.
+Every setting, button and status line of the window, by the label it has there.
 
-### Calamity (72)
+### Calamity (129)
 
-Auto Parry, Defense Style, Parry Chance, Timing Adjustment, Face Attacker, Combo Breaker, Show Attack Ranges, On-Screen Status Bar, Insta Kill, HP
-Threshold, Kill Range, Auto Clash, Auto Barrier Chant, Auto Beat Combo, Copy Combat Log, Save Log to File, Clear Log, Priority Queue Auto Farm,
-Priority Queue, Priority , Combat Style, Keep Distance, Safe Retreat on Low HP, Auto Boss Farm, Auto Pick Up Core, Log Pickups Near Me, Skip Reward
-Cooldown, Auto Raid, Auto Skip Wave, Raid Location, Raid Grade, Auto Phone Jobs, Auto Side Quests, Auto Buy Food, Clear Nearby While Waiting, Reroll
-Farm, Auto Reincarnate at 60, Auto Spend Stat Points, Focus Stat, Visit Shrine At, Unlock All Shrines, Fly, Fly Speed, Noclip, Speed Boost, Run Speed,
-Destination, Travel Mode, Travel Speed, Go There, Stop, Refresh List, Quest Arrow, Track, Bright Map, Clear Fog & Snow, Boost FPS (Low Effects), Show
-ESP, Max View Distance, Mod Protection, If Mod Joins, Protect Perma-Death Slot, Anti-AFK, Auto Reload on Teleport, Switch Server, Discord Alerts,
-Discord Webhook URL, Send Test Alert, Hide My Name, Background Saver (25 FPS), FPS Limit (0 = Uncapped), Close Script
+Goal, Level up, Auto job, Auto grade up, Auto raid, Farm bosses, Reroll, Custom order, Your order, While waiting, Collect boss core, Buy food,
+Stop at level, Stop after, Current job, Fight while waiting, Stop after failed jobs, Your grade, Get vouched, Take the assessment, Current raid, Raid,
+Difficulty, Raids to run, Vote to skip breaks, Boss timers, Bosses to fight, Only with full reward, Fight above my level, Mammoths, This life,
+Reincarnate at 60, Unspent points, Spend stat points, Fill first, Go to shrine with, Stop Strength at, Stop Defense at, Stop Agility at,
+Stop Intelligence at, Stop Barrier at, Stop Output at, Stop Reserves at, Where to stand, Distance, Moves to use, My picks, Farm camera, How you fight,
+Cursed energy, Fight with, Stay alive, Retreat below, Rest below, Return above, Answer domains, Auto Parry, Defense style, Parry chance, Timing,
+Defend against, Also defend against players, Face the attacker, Break combos, Show attack ranges, Show defense bar, Insta Kill, Finish below, Range,
+Last use, Win clashes, Chant barriers, Hit combo rings, This session, Copy the log (fights), Save the log (fights), Clear the log (fights),
+Destination, Current trip, Go there, Stop the trip, Update the list, Travel by, Travel speed, Unlock all shrines, Fly, Fly speed, Noclip, Speed Boost,
+Boost speed, Labels through walls, View distance, Show, Details, Quest arrow, Point to, Markers, Pointing to, Full brightness, No fog,
+No screen effects, Mod protection, If a mod joins, Mods in this server, Protect perma-death slot, Stay connected, Resume after server switch,
+Switch server, Show or hide menu, Pause or resume, Menu size, No animations, Save power, FPS limit, Hide players, Black screen, Lines to show,
+Newest lines, What to record, Log status, Export the log (debug), Clear the log (debug), Auto Parry key, Insta Kill key, Fly key, Noclip key,
+Speed Boost key, Quest arrow key, Labels key
+
+- The window: choose one goal and press Start. It shows what runs now, why, and what comes next, says "Needs you" when only you can go on, and has a search. It fits PC and phone.
+- Reroll consent: a life ends only while Reroll runs and "Reincarnate at 60" is on. That turns off when Reroll stops, the goal changes or the script starts. No life ends inside a raid or a job, or when the script can't tell if you were reborn.
+- Debug log: records what the script decided and why. It stays on your computer, an export removes names and ids, and nothing is sent.
+- Hide players and Black screen change only what your screen draws.
