@@ -182,8 +182,10 @@ end
 -- The rows of a page that belong to what the player chose, with a heading before each group.
 function Model.shown(model: Model, page: string, isShown: (id: string) -> boolean): { Placed }
 	local list: { Placed } = {}
+	-- the goal has its own heading, and what refines it follows its plan directly
+	local goal = if model.goal and page == Model.HOME then model.byId[model.goal].section else nil
 	for _, section in model.sections[page] do
-		local titled = false
+		local titled = section.title == goal
 		for _, row in section.rows do
 			local source = if model.settings.byId[row.id] then row.id else row.with
 			if not source or isShown(source) then

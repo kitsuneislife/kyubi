@@ -52,7 +52,7 @@ eq(plan({ FarmGoal = "custom" }), "custom")
 
 -- the Farm page shows the chosen goal and nothing of the others
 eq(sections({}), "")
-eq(sections({ FarmGoal = "raid" }), "Goal, Raids, Stat points, Pickups and food, Limits")
+eq(sections({ FarmGoal = "raid" }), "Raids, Stat points, Pickups and food, Limits")
 eq(sections({ FarmGoal = "reroll" }), "Reroll, Stat points, Pickups and food, Limits")
 
 print("calamity ui spec passed")
