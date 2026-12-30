@@ -5885,7 +5885,7 @@ for p = 1, 14 do
     end
 end
 local PH = {}
-for p = 0, 14 do PH[p] = PHASE_W[PTYPE[p]] or 0 end
+for p = 0, 14 do PH[p] = PHASE_W[PTYPE[p] ] or 0 end
 PH[0] = 0
 
 -- Zobrist keys (two independent 32-bit words per feature)
@@ -5990,8 +5990,8 @@ local function attacked(sq, by)
     end
     local n, k = (by == 0) and 2 or 10, (by == 0) and 6 or 14
     for i = 1, 8 do
-        if bd[sq + NOFF[i]] == n then return true end
-        if bd[sq + KOFF[i]] == k then return true end
+        if bd[sq + NOFF[i] ] == n then return true end
+        if bd[sq + KOFF[i] ] == k then return true end
     end
     local b, r, q = by * 8 + 3, by * 8 + 4, by * 8 + 5
     for i = 1, 4 do
@@ -6065,7 +6065,7 @@ local function see(m)
     local victim = bd[to]
     local mover = bd[from]
     local d = 0
-    seeGain[0] = (victim ~= 0) and SEEV[PTYPE[victim]] or 0
+    seeGain[0] = (victim ~= 0) and SEEV[PTYPE[victim] ] or 0
     local onSq = PTYPE[mover]
     local removed = 1
     seeSq[1], seePc[1] = from, mover
@@ -6076,14 +6076,14 @@ local function see(m)
         if not s then break end
         d = d + 1
         seeGain[d] = SEEV[onSq] - seeGain[d - 1]
-        onSq = PTYPE[bd[s]]
+        onSq = PTYPE[bd[s] ]
         removed = removed + 1
         seeSq[removed], seePc[removed] = s, bd[s]
         bd[s] = 0
         col = 1 - col
         if d >= 30 then break end
     end
-    for i = 1, removed do bd[seeSq[i]] = seePc[i] end
+    for i = 1, removed do bd[seeSq[i] ] = seePc[i] end
     while d > 0 do
         if -seeGain[d - 1] > seeGain[d] then seeGain[d - 1] = -seeGain[d] end
         d = d - 1
@@ -6124,10 +6124,10 @@ local function gen(ply, capsOnly)
                     local t2 = sq + dir + k
                     local c = bd[t2]
                     if c ~= 0 and c ~= 7 and PCOL[c] == them then
-                        local base = 100000 + TORD[PTYPE[c]] * 10 - 1
+                        local base = 100000 + TORD[PTYPE[c] ] * 10 - 1
                         if rank == promoRank then
                             for pr = 5, 2, -1 do
-                                n = n + 1; mv[n] = sq + t2 * 128 + pr * 16384; sc[n] = 110000 + pr + TORD[PTYPE[c]]
+                                n = n + 1; mv[n] = sq + t2 * 128 + pr * 16384; sc[n] = 110000 + pr + TORD[PTYPE[c] ]
                             end
                         else
                             n = n + 1; mv[n] = sq + t2 * 128; sc[n] = base
@@ -6144,7 +6144,7 @@ local function gen(ply, capsOnly)
                     if c == 0 then
                         if not capsOnly then n = n + 1; mv[n] = sq + to * 128; sc[n] = 0 end
                     elseif c ~= 7 and PCOL[c] == them then
-                        n = n + 1; mv[n] = sq + to * 128; sc[n] = 100000 + TORD[PTYPE[c]] * 10 - TORD[t]
+                        n = n + 1; mv[n] = sq + to * 128; sc[n] = 100000 + TORD[PTYPE[c] ] * 10 - TORD[t]
                     end
                 end
                 if t == 6 and not capsOnly then
@@ -6187,7 +6187,7 @@ local function gen(ply, capsOnly)
                                 c = bd[to]
                             end
                             if c ~= 7 and PCOL[c] == them then
-                                n = n + 1; mv[n] = sq + to * 128; sc[n] = 100000 + TORD[PTYPE[c]] * 10 - TORD[t]
+                                n = n + 1; mv[n] = sq + to * 128; sc[n] = 100000 + TORD[PTYPE[c] ] * 10 - TORD[t]
                             end
                         end
                     end
@@ -6467,10 +6467,10 @@ local function qsearch(alpha, beta, ply)
         local skip = false
         if pr == 0 then
             local cap = bd[to]
-            local capV = (cap ~= 0) and TVAL[PTYPE[cap]] or 100
+            local capV = (cap ~= 0) and TVAL[PTYPE[cap] ] or 100
             if stand + capV + 200 < alpha then
                 skip = true
-            elseif cap ~= 0 and capV < TVAL[PTYPE[bd[from]]] and see(m) < 0 then
+            elseif cap ~= 0 and capV < TVAL[PTYPE[bd[from] ] ] and see(m) < 0 then
                 skip = true -- loses material in the exchange on that square
             end
         end
@@ -6589,7 +6589,7 @@ local function search(depth, alpha, beta, ply, pvNode, nullOK)
                 local from = m % 128
                 local to = (m // 128) % 128
                 local victim = bd[to]
-                if victim ~= 0 and TVAL[PTYPE[bd[from]]] > TVAL[PTYPE[victim]] then
+                if victim ~= 0 and TVAL[PTYPE[bd[from] ] ] > TVAL[PTYPE[victim] ] then
                     local sv = see(m)
                     if sv < 0 then sc[i] = -200000 + sv end
                 end
@@ -6709,7 +6709,7 @@ local function toLegalMove(state, legal, internal)
     local ff, fr, tf, tr = from % 10, from // 10 - 1, to % 10, to // 10 - 1
     for _, lm in ipairs(legal) do
         if lm.fromF == ff and lm.fromR == fr and lm.toF == tf and lm.toR == tr
-            and ((lm.promo and PTYPE[LETTER_CODE[lm.promo]]) or 0) == pr then
+            and ((lm.promo and PTYPE[LETTER_CODE[lm.promo] ]) or 0) == pr then
             return lm
         end
     end
@@ -17940,7 +17940,7 @@ local chessPage = createPage((Config.__S[826]))
             rankLabels[i].Text = tostring(ranks[i])
             fileLabels[i].Text = FILES:sub(files[i], files[i])
             for j = 1, 8 do
-                local p = chessState.board[ranks[i]][files[j]]
+                local p = chessState.board[ranks[i] ][files[j] ]
                 local sqr = squares[i][j]
                 if not p then
                     sqr.img.Visible = false
@@ -19131,7 +19131,7 @@ local chessPage = createPage((Config.__S[826]))
             local r1, c1 = screenPos(move.fromR, move.fromF)
             local r2, c2 = screenPos(move.toR, move.toF)
             for _, pos in ipairs({ { r1, c1 }, { r2, c2 } }) do
-                local sqr = squares[pos[1]][pos[2]]
+                local sqr = squares[pos[1] ][pos[2] ]
                 local originalZIndex = sqr.frame.ZIndex
                 sqr.frame.ZIndex = 50 -- draw above the neighbor square so the whole outline shows, not half
                 sqr.stroke.Color = Theme.Accent -- follows the chosen theme
@@ -23731,7 +23731,7 @@ KyubiHub.Functions.ComputeAreaPlan = function(a0, a1, a2, a3)
             v8 = v6 and type(v7) == (Config.__S[35])
             if v8 then
                 for v11 = 1, #tbl do
-                    v13 = v7[tbl[v11]]
+                    v13 = v7[tbl[v11] ]
                     if not v13 then
                         v13 = 0
                         v4 = v4 + v13
@@ -23890,7 +23890,7 @@ KyubiHub.Functions.ComputeIndexPlan = function()
         v11 = v10 ~= (Config.__S[899]) and v3[v10]
         if v11 then
             table.insert(v4, v3[v10])
-            v5[v3[v10]] = true
+            v5[v3[v10] ] = true
         end
     end
     table.sort(v4, function(a0, a1)
@@ -27973,7 +27973,7 @@ KyubiHub.Functions.SnowGlobeSelection = function(a0, a1)
         if not v12 then
             v13, v14, v15, v16 = v2.EventModules()
             for v20, v21 in ipairs(cell) do
-                v22 = v16.Posters[v6.Posters[v21]]
+                v22 = v16.Posters[v6.Posters[v21] ]
                 v23 = v22 and (not v22.Zone or v22.Zone == a1.Zone)
                 if v23 then
                     v11 = v21
@@ -28297,7 +28297,7 @@ KyubiHub.Functions.SnowGlobeStep = function(a0, a1)
             end
         end
     end
-    v21 = v20 and v7.Posters[v16.Posters[v20]]
+    v21 = v20 and v7.Posters[v16.Posters[v20] ]
     if not v21 then
         return nil, false
     end
@@ -29497,7 +29497,7 @@ v35:Dropdown({
     end
     for v4, v5 in v1(v2) do
         if tbl[v5] then
-            EventController.Shop[tbl[v5]] = true
+            EventController.Shop[tbl[v5] ] = true
         end
     end
 end
@@ -32709,7 +32709,7 @@ function growth.buildPayback(lot)
   local economy=require(RS.Shared.Core.Economy)
   local total,draw=0,0
   local needed={CaseStarter=1}
-  for _,row in ipairs(growth.recipe)do needed[row[2]]=(needed[row[2]]or 0)+1 end
+  for _,row in ipairs(growth.recipe)do needed[row[2] ]=(needed[row[2] ]or 0)+1 end
   for id,n in pairs(needed)do
    local spec=machine.Part(id)
    local have=0
@@ -45573,7 +45573,7 @@ local function analyse()
 					info[i] = {cs = cs, cp = cp, rs = rs, rp = rp}
 					if cs and rs and cs ~= rs then resized[#resized + 1] = i end
 				end
-				if #resized >= 3 then for j = 2, #resized do found[resized[j]].dup = true end -- every picture resized: one anomaly
+				if #resized >= 3 then for j = 2, #resized do found[resized[j] ].dup = true end -- every picture resized: one anomaly
 				else
 					for _, i in ipairs(frames) do -- a frame now standing where another frame belongs: a swap, counted once per pair
 						for _, j in ipairs(frames) do
@@ -53909,7 +53909,7 @@ function _optimizeObj(instance)
         instance.CastShadow = false
         instance.Reflectance = 0
         for i = 1, 6 do
-            instance[surfaceProperties[i]] = SmoothNoOutlines
+            instance[surfaceProperties[i] ] = SmoothNoOutlines
         end
     end
 end
@@ -53947,7 +53947,7 @@ function _optimizeChar(character)
             local canCollide = part.Name == "HumanoidRootPart" or part.Name == "Head"
             part.CanCollide = canCollide
             for i3 = 1, 6 do
-                part[surfaceProperties[i3]] = SmoothNoOutlines
+                part[surfaceProperties[i3] ] = SmoothNoOutlines
             end
         end
     end)
@@ -56963,7 +56963,7 @@ tbl8.ShowCatch = function(a0, a1, a2, a3)
     pcall(function()
         local v0
         v0 = cell18.Creatures[arg0]
-        val2 = tostring(cell18.Sheets.Normal[v0[1]])
+        val2 = tostring(cell18.Sheets.Normal[v0[1] ])
         val3 = Vector2.new(v0[2] * cell18.Size, v0[3] * cell18.Size)
         val4 = Vector2.new(cell18.Size, cell18.Size)
     end)
@@ -58531,7 +58531,7 @@ tbl8.NextGun = function()
     v1 = val6((Config.__S[1598]))
     v2 = 0
     for v6, v7 in ipairs(cell11.Guns) do
-        v8 = v0[v7[1]] or v7[4] <= 0
+        v8 = v0[v7[1] ] or v7[4] <= 0
         if v8 then
             v2 = v6
         end
@@ -60480,7 +60480,7 @@ Event.PickFlyer = function()
             v14 = v12.Position.Z <= v1 - val11.Reach.Inside
         end
         if v14 then
-            v16 = tbl12[v3[v13]] or 1
+            v16 = tbl12[v3[v13] ] or 1
             v15 = not v7
             v14 = v16 * 100000 - (v12.Position - v2.CFrame.Position).Magnitude
             if not v15 then
@@ -67301,7 +67301,7 @@ end)()
             local payload = { strength = 0, defense = 0, stamina = 0, power = 0, weapon = 0 }
             local single = { Taijutsu = "strength", Ninjutsu = "power", Weapon = "weapon", Defense = "defense", Chakra = "stamina" }
             if single[build] then
-                payload[single[build]] = points
+                payload[single[build] ] = points
             else
                 local keys = { "strength", "defense", "power", "stamina", "weapon" }
                 for i = 1, points do
@@ -97511,7 +97511,7 @@ do (function()
 					if not ready then return end
 					local sel = type(selected) == "table" and selected or {}
 					for _, sp in ipairs(specs) do
-						targetTbl[sp[2]] = (sel[sp[1]] == true)
+						targetTbl[sp[2] ] = (sel[sp[1] ] == true)
 					end
 				end,
 			}
@@ -118655,7 +118655,7 @@ do (function()
 			for _, sp in ipairs(specs) do
 				local label, fields = sp[1], sp[2]
 				values[#values + 1] = label
-				if targetTbl[fields[1]] == true then
+				if targetTbl[fields[1] ] == true then
 					defaults[#defaults + 1] = label
 				end
 			end
@@ -118666,7 +118666,7 @@ do (function()
 					if not ready then return end
 					local sel = type(selected) == "table" and selected or {}
 					for _, sp in ipairs(specs) do
-						local on = (sel[sp[1]] == true)
+						local on = (sel[sp[1] ] == true)
 						for _, f in ipairs(sp[2]) do
 							targetTbl[f] = on
 						end
@@ -124785,7 +124785,7 @@ do
                 if o then
                     local move = rec.src:match("%((.+)%)$") or rec.src:gsub("^%a+:", "", 1)
                     if not rec.src:match("^%a+:") then move = rec.src end
-                    table.insert(list, { S._panel[o[2]], o[1] .. " " .. S._panel.escape((move:gsub(":", " "))), S._panel.escape(rec.att) })
+                    table.insert(list, { S._panel[o[2] ], o[1] .. " " .. S._panel.escape((move:gsub(":", " "))), S._panel.escape(rec.att) })
                     if #list >= count then break end
                 end
             end
@@ -126108,7 +126108,7 @@ do
                     end
                     for _, row in ipairs(CASTS) do
                         if name:sub(1, #row[1]) == row[1] then
-                            local def = PE.projDefs[row[2]]
+                            local def = PE.projDefs[row[2] ]
                             if def and not (row[1] == "Crocodile:Sables" and name ~= row[1]) then
                                 local vel = row[3] or def.vel
                                 entry.cast = {
@@ -140516,11 +140516,11 @@ addConn(LocalPlayer.CharacterAdded:Connect(attachAutoEmissionWatcher))
         if not (req and req:IsA("RemoteEvent")) then return end
         -- Keep the running totals near the target ratio instead of splitting each batch
         local total, add = {}, {}
-        for _, w in ipairs(STAT_WEIGHTS) do total[w[1]] = tonumber(sd[w[1]]) or 0 end
+        for _, w in ipairs(STAT_WEIGHTS) do total[w[1] ] = tonumber(sd[w[1] ]) or 0 end
         for _ = 1, sp do
             local pick, low = nil, math.huge
             for _, w in ipairs(STAT_WEIGHTS) do
-                local share = total[w[1]] / w[2]
+                local share = total[w[1] ] / w[2]
                 if share < low then pick, low = w[1], share end
             end
             total[pick] = total[pick] + 1
@@ -140803,7 +140803,7 @@ addConn(LocalPlayer.CharacterAdded:Connect(attachAutoEmissionWatcher))
         end
         if not breakKind then
             for _, w in ipairs(BREAK_WAYS) do
-                if open[w[1]] and not breakTried[w[1]] and (w[1] ~= "board" or S._boardCanAdvance())
+                if open[w[1] ] and not breakTried[w[1] ] and (w[1] ~= "board" or S._boardCanAdvance())
                     and (w[1] ~= "hunt" or huntReady()) then
                     breakKind = w[1]
                     break
@@ -148342,7 +148342,7 @@ local DEFENSE_STAT = { parry = "parriesTriggered", block = "blocksTriggered", do
 
 local function noteDefense(kind, threatName)
 	local now = os.clock()
-	Engine.Stats[DEFENSE_STAT[kind]] += 1
+	Engine.Stats[DEFENSE_STAT[kind] ] += 1
 	Engine.Stats.lastActionText = ("%s <- %s"):format(kind:upper(), tostring(threatName))
 	Engine.Stats.lastActionAt = now
 	Engine.Stats.lastThreatName = tostring(threatName)
@@ -157934,7 +157934,7 @@ end)()
             local p = { name = g[1], color = g[3], ts = g[4] and 2.2 or 1.4 }
             if g[2] then
                 pal.a = g[3]
-                p.build = function() return { { (Config.__S[2679]), BM[g[2]], pal, 2 } } end
+                p.build = function() return { { (Config.__S[2679]), BM[g[2] ], pal, 2 } } end
             else
                 p.build = function() return { { (Config.__S[2680]), g[4] } } end
             end
@@ -163262,7 +163262,7 @@ do local g = getgenv and getgenv() if g and g.KyubiStopAt == (Config.__S[3448]) 
             local p = { name = g[1], color = g[3], ts = g[4] and 2.2 or 1.4 }
             if g[2] then
                 pal.a = g[3]
-                p.build = function() return { { (Config.__S[2679]), BM[g[2]], pal, 2 } } end
+                p.build = function() return { { (Config.__S[2679]), BM[g[2] ], pal, 2 } } end
             else
                 p.build = function() return { { (Config.__S[2680]), g[4] } } end
             end
@@ -163977,7 +163977,7 @@ local uCommandPage = createPage((Config.__S[3730]))
     end
 
     local function Ufind(name)
-        return UCmds[name] or UCmds[UAliasOf[name]]
+        return UCmds[name] or UCmds[UAliasOf[name] ]
     end
 
     local lastResultRow -- forward-declared: the Command tab's status row, set below
@@ -167808,7 +167808,7 @@ do local g = getgenv and getgenv() if g and g.KyubiStopAt == (Config.__S[4362]) 
         { (Config.__S[4409]), (Config.__S[4410]) }, { (Config.__S[4411]), (Config.__S[4412]) }, { (Config.__S[4413]), (Config.__S[4414]) },
     }
     local VALID = {}
-    for _, l in ipairs(LANGS) do VALID[l[1]] = l[2] end
+    for _, l in ipairs(LANGS) do VALID[l[1] ] = l[2] end
     -- words that stay as they are in every language (brand and game terms the hub uses)
     local PROTECT = { (Config.__S[24]), (Config.__S[4415]), (Config.__S[4044]), (Config.__S[4416]), (Config.__S[4417]), (Config.__S[4418]), (Config.__S[75]), (Config.__S[828]), (Config.__S[4419]), (Config.__S[4420]), (Config.__S[830]), (Config.__S[4421]), (Config.__S[4422]), (Config.__S[1784]), (Config.__S[2912]), (Config.__S[4423]), (Config.__S[4210]), (Config.__S[4424]), (Config.__S[4425]) }
     local ROOTS = { KyubiHub = true, KyubiUI = true, KyubiMM2Bar = true, KyubiSpinOff = true, KyubiDiscordInvite = true }
@@ -175467,7 +175467,7 @@ end
                     end
                     if not hasKind then return nil end
                     for _, b in ipairs(KT.Beasts) do
-                        if words[b[2]] then return b[2] end
+                        if words[b[2] ] then return b[2] end
                     end
                     return nil
                 end
@@ -175685,7 +175685,7 @@ end
                             r.btn.TextColor3 = Theme.TextMuted
                             r.btn.Text = r.label .. "   (" .. (blockedText or "unavailable") .. ")"
                         else
-                            local on = set[r.ids[1]] == true
+                            local on = set[r.ids[1] ] == true
                             r.btn.BackgroundColor3 = on and Theme.Picked or Theme.Surface
                             r.btn.TextColor3 = on and Theme.Accent or Theme.Text
                             r.btn.Text = (on and "[x]  " or "[  ]  ") .. r.label
@@ -175756,7 +175756,7 @@ end
                             paint(r)
                             b.MouseButton1Click:Connect(function()
                                 if r.blocked then return end
-                                local on = not (set[r.ids[1]] == true)
+                                local on = not (set[r.ids[1] ] == true)
                                 for _, id in ipairs(r.ids) do set[id] = on or nil end
                                 save()
                                 paint(r)
@@ -175825,7 +175825,7 @@ end
                         local here = {}
                         for _, g in ipairs(T3.tailGivers()) do here[g.key or g.n] = true end
                         for _, b in ipairs(KT.Beasts) do
-                            out[#out + 1] = { id = b[2], label = b[1] .. (here[b[2]] and "   (in this map)" or ""), blocked = false }
+                            out[#out + 1] = { id = b[2], label = b[1] .. (here[b[2] ] and "   (in this map)" or ""), blocked = false }
                         end
                         return out, "a beast spawns only in the map that has its mission"
                     end, KT.SpawnSet, function() KT.saveSpawn() end)
