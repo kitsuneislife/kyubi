@@ -260,7 +260,7 @@ return table.freeze({
 			confirm = "Leave this server?",
 		},
 		{ type = "info", id = "LogLines", label = "Newest lines" },
-		{ type = "info", id = "LogState", label = "Now" },
+		{ type = "info", id = "LogState", label = "Log status" },
 		{
 			type = "action",
 			id = "LogExport",

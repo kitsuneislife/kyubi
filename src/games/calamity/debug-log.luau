@@ -4,7 +4,7 @@ local Ladder = require("../../core/ladder")
 local LogReport = require("../../core/log-report")
 local watch = require("./debug-watch")
 
-local LIVE_LINES = 20
+local LIVE_LINES = 12 -- a phone wraps each to two or three
 local LIVE_WIDTH = 110 -- bytes per line in the menu; the file has the whole line
 local MAX_COPY = 100000 -- bytes; larger texts freeze some clipboards [design]
 local MAX_FILE = 250 * 1024
