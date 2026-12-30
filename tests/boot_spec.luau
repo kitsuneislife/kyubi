@@ -470,6 +470,88 @@ test("debug log: a disk that always fails is told on the page and stops nothing"
 	clean(s, "broken disk")
 end)
 
+test("debug log: without file functions the page does not claim a saved file", function()
+	local store = Scenario.newStore()
+	store.genv.writefile, store.genv.readfile = false, false
+	local s = booted({ store = store })
+	s.advance(8)
+	local state = s.ctx().debugPage.infos.LogState()
+	assert(not string.find(state, "KyubiLogs", 1, true), state)
+	s.ctx().debugPage.actions.LogExport()
+	s.advance(1)
+	local all = table.concat(s.ctx().hub.recorder:lines({}), "\n")
+	assert(not string.find(all, "Saved to", 1, true), "told that a file was saved")
+end)
+test("debug log: the lines before a server change reach the disk", function()
+	local s = booted()
+	s.advance(8)
+	s.ctx().hub.recorder:log("info", "goal", "the last thing done")
+	s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	local all = ""
+	for _, text in logFiles(s) do
+		all ..= text
+	end
+	assert(string.find(all, "the last thing done", 1, true), "lost")
+	assert(string.find(all, "leaving for another server", 1, true), "the reason is missing")
+	clean(s, "server change")
+end)
+local function newestLines(s)
+	return table.concat(s.ctx().hub.recorder:lines({}), "\n")
+end
+test("debug log: a death says from what health, during what and who was near", function()
+	local s = booted()
+	s.toggle("FarmAutoRaid", true)
+	s.enemy({ name = "Fly Head", at = s.position() + Vector3.new(6, 0, 0) })
+	s.advance(3)
+	s.tree.set(s.world.humanoid, "Health", 40)
+	s.advance(0.5)
+	s.die()
+	s.advance(2)
+	local text = newestLines(s)
+	local line = string.match(text, "[^\n]*you died[^\n]*")
+	assert(line, "no line about the death")
+	assert(string.find(line, "40", 1, true) and string.find(line, "studs", 1, true), line)
+	local _, count = string.gsub(text, "you died", "")
+	assert(count == 1, "told " .. count .. " times")
+	clean(s, "death line")
+end)
+test("debug log: standing still while a goal runs gives the reason", function()
+	local s = booted()
+	s.option("FarmGoal", "job")
+	s.ctx().goals:start()
+	s.advance(5)
+	s.ctx().status:press("pause") -- standing is then no news
+	s.advance(90)
+	assert(not string.find(newestLines(s), "has not moved", 1, true), "told without a goal")
+	s.option("FarmGoal", "custom")
+	s.option("FarmQueueOn", {})
+	s.ctx().goals:start()
+	s.advance(90)
+	local line = string.match(newestLines(s), "[^\n]*has not moved[^\n]*")
+	assert(line and string.find(line, "movement: ", 1, true), tostring(line))
+	clean(s, "standing still")
+end)
+test("debug log: a big export is spread over frames and pressed once", function()
+	local s = booted()
+	s.advance(2)
+	local ctx = s.ctx()
+	for i = 1, 900 do
+		ctx.hub.recorder:log("info", "goal", "line %s", string.rep("x", i % 40) .. i)
+		if i % 90 == 0 then
+			s.advance(5.1)
+		end
+	end
+	ctx.debugPage.actions.LogExport()
+	ctx.debugPage.actions.LogExport()
+	local function saved(): number
+		return select(2, string.gsub(newestLines(s), "Saved to", ""))
+	end
+	assert(saved() == 0, "all in one frame")
+	s.advance(2)
+	assert(saved() == 1, "saved " .. saved() .. " times")
+	clean(s, "big export")
+end)
+
 -- Teleports that fail -------------------------------------------------------------------------------------
 local function teleportFails(s)
 	s.tree.fire(s.world.services.TeleportService, "TeleportInitFailed", s.world.player, Scenario.Enum.TeleportResult.GameFull, "The server is full", 1, nil)
