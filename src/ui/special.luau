@@ -3,7 +3,7 @@
 	The parts of a box that are not settings. Each has key(ctx, arg), which changes when it must be
 	drawn again (nil hides it), and draw(ctx, scope, parent, arg).
 	The texts of the Info tab come from the game's layout:
-	info = { logo, checked, link, file, news = { date, title, text }, credits = { { label, text } }, origin }
+	info = { logo = { url, file }, checked, link, file, news = { date, title, text }, credits = { { label, text } }, origin }
 ]]
 local Controls = require("./controls")
 local Make = require("./make")
@@ -255,14 +255,14 @@ Special.orderhelp = {
 
 Special.about = {
 	key = function(ctx)
-		return tostring(ctx.infos.ServerVersion)
+		return tostring(ctx.infos.ServerVersion) .. tostring(ctx.logo)
 	end,
 	draw = function(ctx, _, parent)
 		local info, server = ctx.model.info, ctx.infos.ServerVersion
 		local top = Make.box(parent, { LayoutOrder = 1 })
 		Make.pad(top, 12, 10, 12, 2)
-		if info.logo then
-			Make.new("ImageLabel", { Name = "Logo", Image = info.logo, BackgroundTransparency = 1, Size = UDim2.fromOffset(64, 64), Parent = top })
+		if ctx.logo then
+			Make.new("ImageLabel", { Name = "Logo", Image = ctx.logo, BackgroundTransparency = 1, Size = UDim2.fromOffset(64, 64), Parent = top })
 		else
 			Make.text(top, "kyubi", { size = 24, weight = "Bold" })
 		end

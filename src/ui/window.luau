@@ -11,6 +11,7 @@ local Dialog = require("./dialog")
 local Format = require("./format")
 local Header = require("./header")
 local Keys = require("./keys")
+local loadLogo = require("./logo")
 local Make = require("./make")
 local Model = require("./model")
 local newMessages = require("./notify")
@@ -281,6 +282,12 @@ function Window.new(model: Model.Model, opts: any): any
 		self.dialog:answer(false)
 	end)
 	self:_setState(if opts.startShrunk then "mini" else "open")
+	loadLogo(model.info.logo, function(id: string)
+		if not self.ctx.scope:isClosed() then
+			self.ctx.logo = id
+			self:_refresh()
+		end
+	end)
 	return self
 end
 

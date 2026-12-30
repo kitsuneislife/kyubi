@@ -29,6 +29,7 @@ function Context.new(model: Model.Model, opts: any, touch: boolean): any
 		query = nil, -- what is typed in the search box
 		capturing = nil, -- the key setting that waits for a key
 		scale = 1,
+		logo = nil, -- an image id once the logo is ready
 	}, Context)
 	self.pageScope = self.scope:child("page") -- replaced every time the content is rebuilt
 	self.read = function(id: string): any
@@ -64,7 +65,8 @@ function Context.options(self: any, id: string): { any }
 end
 
 function Context.words(self: any, setting: Model.Row, value: any): string
-	return Format.value(setting, value, if setting.options then self:options(setting.id) else nil)
+	local listed = setting.type == "choice" or setting.type == "set"
+	return Format.value(setting, value, if listed then self:options(setting.id) else nil)
 end
 
 -- What has to be on, or exist, before the control works: "Turn on ESP to use " waits for its last word.
@@ -105,7 +107,7 @@ local function riskOf(ctx: any, setting: Model.Row, value: any): (string?, strin
 	if setting.type == "toggle" then
 		return if value then setting.risk else nil, setting.label
 	end
-	local option = Model.option({ options = if setting.options then ctx:options(setting.id) else nil }, value)
+	local option = Model.option({ options = if setting.type == "choice" then ctx:options(setting.id) else nil }, value)
 	return if option then option.risk else nil, ctx:words(setting, value)
 end
 

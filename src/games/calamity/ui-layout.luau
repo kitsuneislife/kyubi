@@ -249,7 +249,11 @@ return table.freeze({
 	},
 
 	info = {
-		logo = nil, -- an image asset id; until there is one, the name is text
+		-- Until this file is in the repo the name is text. Raise the number when the picture changes.
+		logo = {
+			url = "https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/assets/logo-128.png",
+			file = "KyubiLogo-1.png",
+		},
 		checked = "1328",
 		link = "github.com/kitsuneislife/kyubi",
 		file = "KyubiCalamity.json",

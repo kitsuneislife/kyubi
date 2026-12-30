@@ -141,6 +141,13 @@ function Header.mini(ctx: any, gui: any): (any, () -> ())
 	Make.stroke(button, "edge")
 	Make.pad(button, 12, 0)
 	Make.list(button, 8, { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center })
+	local logo = Make.new("ImageLabel", {
+		Name = "Logo",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(32, 32),
+		Visible = false,
+		Parent = button,
+	})
 	local words = {}
 	for i, weight in { "Bold", "Regular" } do
 		words[i] = Make.text(button, if i == 1 then "kyubi" else "", { size = 13, weight = weight }, {
@@ -152,6 +159,9 @@ function Header.mini(ctx: any, gui: any): (any, () -> ())
 	end
 	return button, function()
 		local view = ctx:view()
+		logo.Visible = ctx.logo ~= nil
+		logo.Image = ctx.logo or ""
+		words[1].Visible = ctx.logo == nil -- the picture stands for the name
 		words[2].Text = view.word
 		words[2].TextColor3 = Make.color(if view.state == "working" then "accent" elseif view.state == "attention" then "bad" else "mute")
 	end

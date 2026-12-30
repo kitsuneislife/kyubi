@@ -136,7 +136,12 @@ function Popover.open(self: any, anchor: any, list: List)
 	Make.on(life, layout:GetPropertyChangedSignal("AbsoluteContentSize"), fit)
 
 	local marks = {}
-	local none = Make.text(scroll, "Nothing with that name.", { size = ctx.size.small, color = "mute" }, { Visible = false })
+	local none = Make.text(
+		scroll,
+		if #options == 0 then "Nothing to choose from yet." else "Nothing with that name.",
+		{ size = ctx.size.small, color = "mute" },
+		{ Visible = #options == 0 }
+	)
 	Make.pad(none, 8, 6)
 	for i, option in options do
 		local item = Make.button(scroll, "", { back = "raised" }, {
