@@ -354,7 +354,8 @@ function Arbiter._evict(self: Arbiter, claim: Claim, winner: Lease, resources: {
 	return events
 end
 
--- Grants or renews. Returns the lease, or nil and who is in the way.
+-- Grants or renews. Returns the lease, or nil and who is in the way (nil when this owner
+-- itself let go meanwhile).
 function Arbiter.claim(self: Arbiter, claim: Claim): (Lease?, Holder?)
 	checkClaim(claim)
 	self:step()
@@ -420,6 +421,11 @@ function Arbiter.claim(self: Arbiter, claim: Claim): (Lease?, Holder?)
 	self._waiting[claim.owner] = nil
 
 	self:_notify(events)
+	if self._leases[claim.owner] ~= lease then
+		-- a loser took it back, or this owner let go, while it was being told
+		local taker, resource = self:_findBlocker(claim)
+		return nil, if taker then self:_refuse(claim, taker, resource) else nil
+	end
 	return lease, nil
 end
 

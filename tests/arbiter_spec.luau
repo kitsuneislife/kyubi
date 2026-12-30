@@ -499,6 +499,20 @@ test("a gate that fails counts as closed, is reported once, and recovers", funct
 	eq(#world.errors, 2, "a new failure is news again")
 end)
 
+test("a claim whose lease was taken while it told the losers is refused", function()
+	local world = setup()
+	local arb = world.arb
+	assert(arb:claim(claim("Farm", Ladder.ACTIVITY, { "move" }, {
+		onLost = function()
+			arb:claim(claim("Retreat", Ladder.SURVIVAL, { "move" }, { reason = "Low HP" }))
+		end,
+	})))
+	local lease, holder = arb:claim(claim("Fly", Ladder.MANUAL, { "move" }))
+	eq(lease, nil)
+	eq(holder.owner, "Retreat")
+	eq(arb:holderOf("move").owner, "Retreat")
+end)
+
 print(string.format("arbiter_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("arbiter_spec failed", 0)
