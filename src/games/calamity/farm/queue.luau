@@ -500,10 +500,10 @@ return function(ctx)
 				end
 			end
 
-			local aggroFoe, aHrp, aHp, aMax = scanNearestEnemy(myChar, myHrp.Position, 85, "none", now)
+			local aggroFoe, aHrp, aHp, aMax = scanNearestEnemy(myChar, myHrp.Position, 85, "none", now, true)
 			if aggroFoe and aHrp then
 				Automation.activeTask = "Self-Defense"
-				Automation.queueNote = (#skippedDirect > 0) and (skippedDirect[1] .. " -> Clearing nearby foe") or "Direct: Clearing nearby foe"
+				Automation.queueNote = (#skippedDirect > 0) and (skippedDirect[1] .. " -> Fighting back") or "Direct: Fighting back"
 				engageEnemy(myChar, myHrp, aggroFoe, aHrp, aHp, aMax, dt, now)
 				return
 			end
@@ -576,11 +576,11 @@ return function(ctx)
 			end
 		end
 
-		-- Self-defense fallback: clear any aggroed enemy nearby while all queued tasks are on cooldown
-		local aggroFoe, aHrp, aHp, aMax = scanNearestEnemy(myChar, myHrp.Position, 85, "none", now)
+		-- Self-defense: fight back while all queued tasks are on cooldown
+		local aggroFoe, aHrp, aHp, aMax = scanNearestEnemy(myChar, myHrp.Position, 85, "none", now, true)
 		if aggroFoe and aHrp then
 			Automation.activeTask = "Self-Defense"
-			Automation.queueNote = (#skippedNotes > 0) and (skippedNotes[1] .. " -> Clearing nearby foe") or "Clearing nearby foe"
+			Automation.queueNote = (#skippedNotes > 0) and (skippedNotes[1] .. " -> Fighting back") or "Fighting back"
 			engageEnemy(myChar, myHrp, aggroFoe, aHrp, aHp, aMax, dt, now)
 			return
 		end

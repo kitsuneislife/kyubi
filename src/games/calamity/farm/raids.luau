@@ -1,6 +1,7 @@
 -- Joins and runs raids.
 return function(ctx)
 	local farm = ctx.farm
+	local Targets = require("../decide/targets")
 	local RaidStart = require("./raid-start")
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -36,10 +37,8 @@ return function(ctx)
 	local function scanRaidEnemy(myChar, activeRaidId, myPos, now)
 		local bounds = RaidHelper.getArenaBounds(now)
 		local refCenter = (bounds and bounds.center) or myPos
-		local bestModel, bestHrp, bestHp, bestMaxHp, bestScore = nil, nil, 0, 100, math.huge
-		local candidates = getEntityCandidates(os.clock())
-
-		for _, m in ipairs(candidates) do
+		local foes = {}
+		for _, m in ipairs(getEntityCandidates(os.clock())) do
 			local ok, hrp, curHp, maxHp, isBoss = isHostilePvETarget(m, myChar, false, now)
 			if ok and hrp and RaidHelper.isPointInArena(hrp.Position, true, now) then
 				local rf = m:GetAttribute("RaidFoe")
@@ -50,19 +49,15 @@ return function(ctx)
 					local dCenter = (hrp.Position - refCenter).Magnitude
 					-- In Cursed Warehouse ("vault"), blend proximity to center vault so thieves near cursed objects are prioritized
 					local score = (activeRaidId == "vault") and (dSelf * 0.65 + dCenter * 0.35) or dSelf
-					if isBoss then score = score * 0.72 end
 					if not isOurRaidFoe then score = score + (rf ~= nil and 80 or 350) end
-					if score < bestScore then
-						bestScore = score
-						bestModel = m
-						bestHrp = hrp
-						bestHp = curHp
-						bestMaxHp = maxHp
-					end
+					foes[#foes + 1] = { id = m, distance = score, isBoss = isBoss, hrp = hrp, hp = curHp, maxHp = maxHp }
 				end
 			end
 		end
-		return bestModel, bestHrp, bestHp, bestMaxHp
+		-- Finish one before starting the next, as everywhere else
+		local best = Targets.pick(foes, { radius = math.huge, current = farm.engagedTarget })
+		if not best then return nil, nil, 0, 100 end
+		return best.id, best.hrp, best.hp, best.maxHp
 	end
 
 	local attempts = RaidStart.newAttempts(nil)

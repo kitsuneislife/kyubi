@@ -18,6 +18,7 @@ return {
                 require("./lifecycle"),
                 require("./adapters"),
                 require("./adapters/profile"),
+                require("./adapters/targets"),
                 require("./animations"),
                 require("./replicators"),
                 require("./geometry"),
