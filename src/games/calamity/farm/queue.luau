@@ -109,14 +109,24 @@ return function(ctx)
 		-- Respect manual typing, dialogue, cutscenes, MissionCover car rides & manual Fly/Fast Travel
 		-- Aina talks whenever there's news at a shrine. Points can be spent meanwhile, and standing up ends her scene
 		local ainaTalking = LocalPlayer:GetAttribute("Kneeling") ~= nil and LocalPlayer:GetAttribute("StoryScene") == "aina"
-		if UserInputService:GetFocusedTextBox() ~= nil
-			or (LocalPlayer:GetAttribute("StoryScene") ~= nil and not ainaTalking)
-			or LocalPlayer:GetAttribute("InCutscene") == true
-			or (myChar:GetAttribute("HeldAt") ~= nil and LocalPlayer:GetAttribute("Kneeling") == nil) -- a shrine holds us too
-			or Movement.isManualOverrideActive()
-		then
+		local taken = nil -- what has the character instead of the farm
+		if UserInputService:GetFocusedTextBox() ~= nil then
+			taken = "you are typing"
+		elseif LocalPlayer:GetAttribute("StoryScene") ~= nil and not ainaTalking then
+			taken = "a story scene"
+		elseif LocalPlayer:GetAttribute("InCutscene") == true then
+			taken = "a cutscene"
+		elseif myChar:GetAttribute("HeldAt") ~= nil and LocalPlayer:GetAttribute("Kneeling") == nil then -- a shrine holds us too
+			taken = "something holds you"
+		elseif Movement.isManualOverrideActive() then
+			taken = if S.move.flyEnabled then "you are flying"
+				elseif Movement.tweenActive then "you are travelling"
+				else "protecting your character"
+		end
+		if taken then
 			Movement.setFarmDriving(false)
 			stopChargingCe()
+			Automation.status = "Paused: " .. taken
 			return
 		end
 
