@@ -100,6 +100,7 @@ export type Trip = {
 	tried: { [string]: boolean }, -- doors that did not open
 	extraLift: number,
 	mirrored: boolean,
+	onFoot: boolean, -- flying level did not work: follow a path
 	moved: boolean,
 	failure: TravelState.Reason?,
 	path: Path?,
@@ -242,6 +243,7 @@ local function newTrip(lease: Arbiter.Lease, goal: Goal, key: string, now: numbe
 		tried = {},
 		extraLift = 0,
 		mirrored = false,
+		onFoot = false,
 		moved = false,
 		failure = nil,
 		path = nil,
@@ -408,7 +410,7 @@ local function chooseLeg(self: Navigation, trip: Trip, view: View)
 	local choice = Route.choose({
 		from = view.position,
 		stand = stand,
-		mode = goal.mode or "auto",
+		mode = if trip.onFoot then "walk" else goal.mode or "auto",
 		lift = lift,
 		-- The answer is kept until the leg changes, or a roof's edge would switch it back and forth.
 		ceiling = if old and old.kind == "fly" then old.lift == 0 else body.ceiling(view.position, stand, lift),
@@ -549,6 +551,8 @@ local function changeApproach(trip: Trip, stuck: Progress.Step?)
 	if door and (trip.state == "Door" or stuck == "around") then
 		trip.tried[door.id] = true
 	elseif stuck == "around" then
+		local choice = trip.choice
+		trip.onFoot = choice ~= nil and choice.kind == "fly" and choice.lift == 0 and (trip.goal.mode or "auto") == "auto"
 		trip.extraLift = AROUND_LIFT
 		trip.mirrored = not trip.mirrored
 	end
@@ -643,7 +647,8 @@ end
 
 local function failedText(trip: Trip): string
 	if trip.failure == "no_position" then
-		return trip.goal.label .. " is not on the map right now"
+		local label = trip.goal.label
+		return label:sub(1, 1):upper() .. label:sub(2) .. " is not on the map right now"
 	elseif trip.failure == "sent_back" then
 		return "The server moved you back"
 	end
@@ -681,6 +686,9 @@ local function textOf(self: Navigation, trip: Trip): string
 		return "At " .. label
 	elseif trip.state == "Recover" or trip.progress.level > 0 then
 		return "Finding another way to " .. label
+	end
+	if not trip.target then
+		return "Going to " .. label
 	end
 	local note = if trip.choice then trip.choice.note else nil
 	return ("Going to %s, %d studs"):format(label, studs) .. (if note then ". Flying: " .. note else "")

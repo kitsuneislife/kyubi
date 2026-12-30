@@ -516,6 +516,27 @@ test("a target that keeps jumping away ends the trip in the end", function()
 	eq(seconds < 200, true, "seconds " .. seconds)
 end)
 
+test("stuck under a roof tries a path on foot", function()
+	local world = newWorld()
+	world.ceiling, world.frozen = true, true
+	world.pathPoints = { Route.point(0, 0, 50), Route.point(100, 0, 50), Route.point(100, 0, 0) }
+	world.run(pointGoal(100), 11)
+	world.frozen = false
+	local side = 0
+	eq(world.run(pointGoal(100), 20, is("arrived"), function()
+		side = math.max(side, world.at.Z)
+	end).status, "arrived")
+	eq(side > 40, true, "took the path")
+end)
+
+test("texts: no distance before it is known, and a capital to start with", function()
+	local world = newWorld()
+	local goal = pointGoal(300)
+	eq(world.nav:poll(world.nav:go(world.claim(), goal)).text, "Going to the shop")
+	goal = { kind = "prompt", label = "the noticeboard", reach = 3, find = function() return nil end }
+	eq(world.run(goal, 10, is("failed")).text, "The noticeboard is not on the map right now")
+end)
+
 print(("navigation_spec: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("navigation_spec failed")
