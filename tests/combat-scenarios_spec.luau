@@ -251,6 +251,22 @@ test("hides once when nothing heals, and again when something may", function()
 	assert(punches(s, from) == 0, "did not go to heal: " .. s.status())
 	clean(s)
 end)
+test("bandages as soon as it is in the safe pocket", function()
+	local s = raid()
+	inCombat(s, true)
+	s.tree.setAttr(s.tree.child(s.world.player, "Inventory"), "Bandage", 3)
+	s.toggle("FarmLowHpSafe", true)
+	s.advance(2)
+	local from = now(s)
+	myHealth(s, 15)
+	for _ = 1, 200 do
+		s.advance(0.05)
+		if #s.called("Bandaging", "start", from) > 0 then break end
+	end
+	local took = now(s) - from
+	assert(took < 4, ("first bandage after %.2f s: %s"):format(took, s.status()))
+	clean(s)
+end)
 test("keeps hiding on the last life of a perma slot", function()
 	local s = raid()
 	s.attribute("LifeMode", "perma")
