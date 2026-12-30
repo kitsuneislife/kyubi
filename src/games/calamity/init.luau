@@ -5,7 +5,7 @@
 -- cards, toggles and rows. Not drawn: key pickers (no-op), the Home template, themes, the window chrome.
 -- Every game-dependent value (PlaceIds, GameId 10771959469, PlaceVersion 1328, remote and module names, animation and projectile
 -- catalogs) comes from that script, recorded there as verified on 2026-12-22.
--- Settings are saved to KyubiCalamity.json; what starts an activity is never saved (legacy-ui/settings-file).
+-- Settings are in ctx.store, saved to KyubiCalamity.json (runtime). Nothing starts by itself on a new run.
 return {
     id = "calamity",
     start = function(hub)
@@ -16,6 +16,7 @@ return {
                 require("../../legacy-ui/library"),
                 require("./config"),
                 require("./lifecycle"),
+                require("./runtime"),
                 require("./adapters"),
                 require("./adapters/holds"),
                 require("./adapters/profile"),
@@ -62,15 +63,24 @@ return {
                 require("./farm/moves"),
                 require("./farm/insta-kill"),
                 require("./farm/fight"),
-                require("./farm/raids"),
                 require("./farm/boss-core"),
                 require("./farm/bosses"),
-                require("./farm/phone-jobs"),
-                require("./farm/missions"),
+                require("./adapters/prompts"),
+                require("./adapters/phone"),
+                require("./adapters/job-place"),
+                require("./adapters/mission"),
+                require("./adapters/raid"),
+                require("./adapters/promotion"),
+                require("./adapters/hands"),
+                require("./adapters/goal-settings"),
+                require("./farm/story-quests"),
                 require("./farm/recovery"),
+                require("./farm/goal-loop"),
                 require("./farm/queue"),
                 require("./side-quests"),
                 require("./reroll"),
+                require("./live-options"),
+                require("./status"),
                 require("./options"),
             }) do
                 load(ctx)

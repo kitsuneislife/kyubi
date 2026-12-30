@@ -1,23 +1,26 @@
 --!strict
--- The window: live plane on the left, words for navigation, one page on the right. This file puts
--- the parts together and holds the public API described in init.luau.
+-- The window: title bar, sidebar, what runs now, and the open tab. This file puts the parts together
+-- and holds the public API described in init.luau.
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
 local Context = require("./context")
+local Dialog = require("./dialog")
 local Format = require("./format")
 local Header = require("./header")
 local Keys = require("./keys")
-local Live = require("./live")
+local loadLogo = require("./logo")
 local Make = require("./make")
 local Model = require("./model")
 local newMessages = require("./notify")
 local newPointer = require("./pointer")
 local Page = require("./page")
 local Placement = require("./placement")
+local Popover = require("./popover")
 local Schema = require("../core/settings-schema")
+local Sidebar = require("./sidebar")
 local Status = require("./status")
 
 local Window = {}
@@ -36,40 +39,9 @@ local function guiParent(): any
 	return if ok then CoreGui else (Players.LocalPlayer :: any):WaitForChild("PlayerGui")
 end
 
-local function buildScroll(ctx: any, right: any, top: number): any
-	local scroll = Make.new("ScrollingFrame", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, top),
-		Size = UDim2.new(1, 0, 1, -top),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 4,
-		ScrollBarImageColor3 = Make.color("mute"),
-		Parent = right,
-	})
-	Make.pad(scroll, ctx.size.gap, 0, ctx.size.gap, 22)
-	Make.list(scroll, 0)
-	return scroll
-end
-
--- Covers the page while a question is open, so the only thing to answer is the question.
-local function buildShade(right: any): any
-	return Make.new("TextButton", {
-		Text = "",
-		AutoButtonColor = false,
-		BackgroundColor3 = Make.color("ground"),
-		BackgroundTransparency = 0.35,
-		Selectable = false,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 5,
-		Visible = false,
-		Parent = right,
-	})
-end
-
 function Window._build(self: any)
 	local ctx = self.ctx
+	local size = ctx.size
 	local gui = ctx.scope:add(Make.new("ScreenGui", {
 		Name = "kyubi",
 		ResetOnSpawn = false,
@@ -78,58 +50,93 @@ function Window._build(self: any)
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		Parent = guiParent(),
 	}))
-	local frame = Make.new("Frame", {
-		Name = "Window",
-		BackgroundColor3 = Make.color("ground"),
-		Active = true,
-		Parent = gui,
-	})
-	Make.corner(frame, 5)
+	local frame = Make.new("Frame", { Name = "Window", BackgroundColor3 = Make.color("side"), Active = true, Parent = gui })
+	Make.corner(frame, 8)
+	Make.stroke(frame, "edge")
 	self.gui, self.frame = gui, frame
 	self.pointer = newPointer(ctx.scope, frame)
 	ctx.scope:add(self.pointer.release)
-	self.plane = Live.new(ctx, frame)
-	self.strip = Live.strip(ctx, gui)
 	ctx.notify = newMessages(ctx.scope, gui)
+	self.list = Popover.new(ctx, frame)
+	self.dialog = Dialog.new(ctx, frame)
+	self:_connect()
 
-	local right = Make.new("Frame", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(ctx.size.plane, 0),
-		Size = UDim2.new(1, -ctx.size.plane, 1, 0),
-		Parent = frame,
-	})
-	local headerHeight = if ctx.touch then 48 else 46
-	self.header = Header.new(ctx, right, headerHeight, {
-		go = function(name: string)
-			ctx.go({ page = name })
-		end,
-		search = function(query: string?)
-			self:_showRoute(if query then { page = self.route.page, query = query } else self.route)
-		end,
+	self.handle, self.showTitle = Header.title(ctx, frame, {
 		shrink = function()
 			self:shrink()
 		end,
+		close = function()
+			self:confirm({
+				title = "Close kyubi?",
+				text = "Every feature stops and the menu goes away. Your settings are kept.",
+				label = "Close",
+			}, function(yes: boolean)
+				if yes then
+					self.root:clean()
+				end
+			end)
+		end,
 	})
-	self.scroll = buildScroll(ctx, right, headerHeight)
-	self.shade = buildShade(right)
+	self.sidebar = Sidebar.new(ctx, frame, {
+		search = function(query: string?)
+			ctx.query = query
+			self:_leave()
+			self.page:top()
+			self:_refresh()
+		end,
+	})
+	local content = Make.new("Frame", {
+		Name = "Content",
+		BackgroundColor3 = Make.color("bg"),
+		Position = UDim2.fromOffset(size.side, size.title),
+		Size = UDim2.new(1, -size.side, 1, -size.title),
+		Parent = frame,
+	})
+	Make.corner(content, 8)
+	self.showStatus = Header.status(ctx, content)
+	self.scroll = Make.new("ScrollingFrame", {
+		Name = "Page",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, Header.BAR),
+		Size = UDim2.new(1, 0, 1, -Header.BAR),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = Make.color("track"),
+		Parent = content,
+	})
+	Make.pad(self.scroll, if ctx.touch then 10 else 12, size.pad)
+	Make.list(self.scroll, 10)
 	self.page = Page.new(ctx, self.scroll)
+	self.mini, self.showMini = Header.mini(ctx, gui)
+	Make.on(ctx.scope, self.mini.Activated, function()
+		self:show()
+	end)
+	Make.on(ctx.scope, self.scroll:GetPropertyChangedSignal("CanvasPosition"), function()
+		self.list:close()
+	end)
+end
+
+-- What was open over the page, or waited for a key, ends when the page goes away.
+function Window._leave(self: any)
+	self.list:close()
+	self.cancelKey()
 end
 
 -- What the parts ask of the window.
 function Window._connect(self: any)
 	local ctx = self.ctx
-	function ctx.go(route: Page.Route)
-		self.route = route
-		ctx.arranging = false
-		self.header:clearSearch()
-		self:_showRoute(route)
-	end
-	function ctx.arrange(on: boolean)
-		ctx.arranging = on
+	function ctx.go(name: string)
+		ctx.tab = name
+		self:_leave()
+		self.sidebar:clearSearch()
+		self.page:top()
 		self:_refresh()
 	end
-	function ctx.dim(on: boolean)
-		self.shade.Visible = on
+	function ctx.openList(anchor: any, list: Popover.List)
+		self.cancelKey()
+		self.list:open(anchor, list)
 	end
 	function ctx.lockScroll(on: boolean)
 		self.scroll.ScrollingEnabled = not on
@@ -143,13 +150,15 @@ function Window._connect(self: any)
 	function ctx.confirm(question: any, done: (boolean) -> ())
 		self:confirm(question, done)
 	end
-	local capture = Keys(ctx, {
+	ctx.captureKey, self.cancelKey = Keys(ctx, {
 		cancel = function()
-			self.plane:answer(false)
+			if not self.list:close() then
+				self.dialog:answer(false)
+			end
 		end,
 		find = function()
 			self:show()
-			self.header.find:CaptureFocus()
+			self.sidebar.find:CaptureFocus()
 		end,
 		hide = function()
 			if self.state == "open" then
@@ -159,19 +168,9 @@ function Window._connect(self: any)
 			end
 		end,
 		main = function()
-			ctx:act(ctx.status.action)
+			ctx:act(ctx:view().action)
 		end,
 	})
-	function ctx.captureKey(id: string, done: () -> ())
-		capture(id, function()
-			if not ctx.scope:isClosed() then
-				done()
-			end
-		end)
-	end
-	Make.on(ctx.scope, self.strip.open.Activated, function()
-		self:show()
-	end)
 	for _, entry in ctx.model.settings.entries do
 		ctx.scope:add(ctx.store:onChanged(entry.id, function()
 			if entry.id == "UiScale" then
@@ -185,17 +184,14 @@ end
 function Window._place(self: any)
 	local ctx = self.ctx
 	self.placement = Placement.new(ctx, self.gui)
-	self.placement:add(self.frame, self.plane.handle, function(width: number, height: number, view: any)
+	self.placement:add(self.frame, self.handle, function(width: number, height: number, view: any)
 		return Vector2.new((view.X - width) / 2, (view.Y - height) / 2)
 	end)
-	self.placement:add(self.strip.frame, self.strip.frame, function(width: number, _, view: any)
-		return Vector2.new((view.X - width) / 2, 8)
+	self.placement:add(self.mini, self.mini, function(_, height: number, view: any)
+		return Vector2.new(14, (view.Y - height) / 2)
 	end)
 	Make.on(ctx.scope, self.gui:GetPropertyChangedSignal("AbsoluteSize"), function()
 		self:_resize()
-	end)
-	Make.on(ctx.scope, self.header.words:GetPropertyChangedSignal("AbsoluteSize"), function()
-		self.header:fit(self.scale)
 	end)
 	self:_resize()
 end
@@ -203,15 +199,12 @@ end
 function Window._resize(self: any)
 	local scale, size = self.placement:resize()
 	if scale then
-		self.scale = scale
+		self.list:close()
+		self.ctx.scale = scale
 		self.frame.Size = size
-		self.header:fit(scale)
+		self.page:fit(size.X.Offset - self.ctx.size.side - self.ctx.size.pad * 2)
+		self:_refresh()
 	end
-end
-
-function Window._showRoute(self: any, route: Page.Route)
-	self.page:go(route)
-	self.header:mark(if route.query then nil else route.page)
 end
 
 -- One refresh per frame at most, and none while nothing is visible.
@@ -225,10 +218,12 @@ function Window._refresh(self: any)
 		if self.ctx.scope:isClosed() then
 			return
 		elseif self.state == "open" then
-			self.plane:refresh()
+			self.showTitle()
+			self.showStatus()
+			self.sidebar:refresh()
 			self.page:refresh()
-		elseif self.state == "strip" then
-			self.strip.refresh()
+		elseif self.state == "mini" then
+			self.showMini()
 		end
 	end)
 end
@@ -239,14 +234,15 @@ function Window._setState(self: any, state: string)
 	end
 	self.state = state
 	self.frame.Visible = state == "open"
-	self.strip.frame.Visible = state == "strip"
+	self.mini.Visible = state == "mini"
 	if state == "open" then
 		self.pointer.take()
 		if UserInputService.GamepadEnabled and not UserInputService.MouseEnabled and not self.ctx.touch then
-			GuiService.SelectedObject = self.header.tabs[Model.HOME]
+			GuiService.SelectedObject = self.sidebar.tabs[Model.HOME]
 		end
 	else
-		self.plane:answer(false)
+		self:_leave()
+		self.dialog:answer(false)
 		self.pointer.release()
 	end
 	self:_refresh()
@@ -254,14 +250,13 @@ end
 
 -- One timer while something runs, so an old line never stays as if it were true (TXT-5).
 function Window._watchStatus(self: any)
-	local state = self.ctx.status.state
-	if self.watching or state == "off" or state == "ready" then
+	if self.watching or not Status.expires(self.ctx.status) then
 		return
 	end
 	self.watching = true
 	task.delay(Status.STALE_AFTER, function()
 		self.watching = false
-		if self.ctx.scope:isClosed() then
+		if self.ctx.scope:isClosed() or not Status.expires(self.ctx.status) then
 			return
 		end
 		if os.clock() - self.heardAt >= Status.STALE_AFTER then
@@ -277,19 +272,22 @@ function Window.new(model: Model.Model, opts: any): any
 	local touch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 	local self: any = setmetatable({
 		ctx = Context.new(model, opts, touch),
-		route = { page = Model.HOME },
+		root = opts.scope,
 		state = "new",
-		scale = 1,
 		heardAt = 0,
 	}, Window)
 	self:_build()
-	self:_connect()
 	self:_place()
-	self.ctx.handlers.UiClose = function()
-		opts.scope:clean()
-	end
-	self.ctx.go(self.route)
-	self:_setState(if opts.startShrunk then "strip" else "open")
+	self.ctx.scope:add(function()
+		self.dialog:answer(false)
+	end)
+	self:_setState(if opts.startShrunk then "mini" else "open")
+	loadLogo(model.info.logo, function(id: string)
+		if not self.ctx.scope:isClosed() then
+			self.ctx.logo = id
+			self:_refresh()
+		end
+	end)
 	return self
 end
 
@@ -309,7 +307,9 @@ function Window.status(self: any, raw: any)
 end
 
 function Window.info(self: any, id: string, value: any)
-	self:_setting(id, "info")
+	if not self.ctx.model.values[id] then
+		self:_setting(id, "info")
+	end
 	self.ctx.infos[id] = value
 	self:_refresh()
 end
@@ -328,13 +328,14 @@ end
 -- question = { title, text, label }; done(yes).
 function Window.confirm(self: any, question: any, done: (boolean) -> ())
 	self:show()
-	self.plane:ask({ title = question.title, text = question.text, label = question.label, done = done })
+	self:_leave()
+	self.dialog:ask(question, done)
 end
 
-function Window.go(self: any, route: Page.Route)
-	assert(self.header.tabs[route.page], "no page " .. tostring(route.page))
+function Window.go(self: any, tab: string)
+	assert(self.sidebar.tabs[tab], "no tab " .. tostring(tab))
 	self:show()
-	self.ctx.go(route)
+	self.ctx.go(tab)
 end
 
 function Window.show(self: any)
@@ -342,14 +343,14 @@ function Window.show(self: any)
 end
 
 function Window.shrink(self: any)
-	self:_setState("strip")
+	self:_setState("mini")
 end
 
 -- A phone has no key to bring the menu back, so there hiding means shrinking.
 function Window.hide(self: any)
 	local key = self.ctx:menu("UiHideKey", Schema.NO_KEY)
 	if self.ctx.touch or key == Schema.NO_KEY then
-		self:_setState("strip")
+		self:_setState("mini")
 		return
 	end
 	self:_setState("hidden")

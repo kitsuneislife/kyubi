@@ -36,57 +36,29 @@ function Format.value(setting: any, value: any, offered: { any }?): string
 	if kind == "toggle" then
 		return if value then "On" else "Off"
 	elseif kind == "number" then
+		if value == 0 and string.find(setting.desc or "", "0 means no limit", 1, true) then
+			return "No limit"
+		end
 		return Format.number(value) .. (setting.unit or "")
 	elseif kind == "choice" then
 		return names(options, value)[1] or tostring(value)
 	elseif kind == "set" then
-		local count = #names(options, value)
-		if count == 0 then
+		local list = names(options, value)
+		if #list == 0 then
 			return "None"
+		elseif #list == #options then
+			return "All " .. #options
 		end
-		return if count == #options then "All" else count .. " of " .. #options
+		return if #list < 3 then table.concat(list, ", ") else #list .. " of " .. #options .. " chosen"
 	elseif kind == "key" then
 		return Format.key(value)
 	end
 	return tostring(value)
 end
 
--- "Default: 5 studs." Short lists are spelled out, since "2 of 6" does not say which.
-function Format.default(setting: any): string?
-	if setting.default == nil then
-		return nil
-	end
-	local value = Schema.validate(setting, setting.default)
-	local text = Format.value(setting, value)
-	if setting.type == "set" then
-		local list = names(setting.options, value)
-		if #list > 0 and #list < 4 and #list < #setting.options then
-			text = table.concat(list, ", ")
-		end
-	end
-	if setting.type == "toggle" or text == "All" or text == "None" or text == "No key" then
-		text = string.lower(text)
-	end
-	return "Default: " .. text .. "."
-end
-
 -- Reasons come from several modules; on screen each one ends like a sentence.
 function Format.sentence(text: string): string
 	return if string.find(text, "[%.%?!]$") then text else text .. "."
-end
-
-function Format.duration(seconds: number): string
-	local s = math.max(0, math.floor(seconds))
-	if s >= 3600 then
-		return string.format("%d:%02d:%02d", s // 3600, s // 60 % 60, s % 60)
-	end
-	return string.format("%d:%02d", s // 60, s % 60)
-end
-
-function Format.escape(text: string): string
-	local out = string.gsub(text, "&", "&amp;")
-	out = string.gsub(out, "<", "&lt;")
-	return (string.gsub(out, ">", "&gt;"))
 end
 
 return Format

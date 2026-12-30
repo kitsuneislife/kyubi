@@ -42,30 +42,44 @@ local function entries(): any
 		{ id = "FarmQueueOn", type = "set", label = "Used", desc = "What runs.", default = { "boss", "side" }, options = ACTIVITIES },
 		{
 			id = "FarmBossTargets", type = "set", label = "Bosses to fight", desc = "Others are ignored.", default = { "Choso", "Jogo" },
-			page = "Farm", section = "Boss Farm", dynamic = true,
+			dynamic = true,
 			shownFor = { { id = "FarmGoal", is = { "Bosses" } }, { id = "FarmQueueOn", is = { "boss" } } },
 			options = { { key = "Choso", label = "Choso" }, { key = "Jogo", label = "Jogo" }, { key = "Sukuna", label = "Sukuna" } },
 		},
-		{ id = "FarmAutoStats", type = "toggle", label = "Spend points", desc = "On or off.", default = false, page = "Farm", section = "Along the way" },
-		{ id = "ParryEnabled", type = "toggle", label = "Auto Parry", desc = "Blocks attacks.", default = false, key = "ParryKey", page = "Combat", section = "Defence" },
+		{ id = "FarmAutoStats", type = "toggle", label = "Spend points", desc = "On or off.", default = false },
+		{ id = "ParryEnabled", type = "toggle", label = "Auto Parry", desc = "Blocks attacks.", default = false, key = "ParryKey" },
 		{ id = "ParryKey", type = "key", label = "Auto Parry key", desc = "Flips it.", default = "None" },
 		{
 			id = "InstaKillEnabled", type = "toggle", label = "Insta Kill", desc = "Finishes hurt enemies.", default = false,
-			risk = "The server can notice this.", page = "Combat", section = "Insta Kill",
+			risk = "The server can notice this.", 
 		},
 		{
-			id = "ParryLeadMs", type = "number", label = "Timing", desc = "Raise it if parries come late.", page = "Combat", section = "Defence",
+			id = "ParryLeadMs", type = "number", label = "Timing", desc = "Raise it if parries come late.", 
 			default = 18, min = -25, max = 60, step = 1, unit = " ms", needs = { "ParryEnabled" },
 		},
 		{
-			id = "ParryMode", type = "choice", label = "How to defend", desc = "What it presses.", default = "Smart", page = "Combat", section = "Defence",
+			id = "ParryMode", type = "choice", label = "How to defend", desc = "What it presses.", default = "Smart", 
 			options = { { key = "Smart", label = "Parry and dodge" }, { key = "Parry", label = "Parry Only" } },
 		},
 	}
 end
 local function layout(): any
 	return {
-		pages = { "Combat" },
+		tabs = {
+			{
+				group = "Farm",
+				name = "Home",
+				left = { { "Now", "*now" }, { "Boss Farm", "FarmBossTargets", "Timers" } },
+				right = { { "Along the way", "FarmAutoStats" }, { "Plan", "*plan:Bosses" } },
+			},
+			{
+				group = "Fight",
+				name = "Combat",
+				left = { { "Defence", "Build", "ParryEnabled", "ParryLeadMs", "ParryMode" }, { "Insta Kill", "InstaKillEnabled" } },
+				right = { { "Log", "Clear" } },
+			},
+		},
+		homes = { boss = "Home" },
 		goal = "FarmGoal",
 		order = "FarmQueue",
 		on = "FarmQueueOn",
@@ -77,9 +91,9 @@ local function layout(): any
 			return if goal == "Bosses" then { "boss", "side" } else {}
 		end,
 		rows = {
-			{ type = "info", id = "Timers", label = "Boss timers", with = "FarmBossTargets" },
-			{ type = "info", id = "Build", label = "Your build", with = "ParryEnabled", before = true },
-			{ type = "action", id = "Clear", label = "Clear the log", desc = "Resets it.", button = "Clear", page = "Combat", section = "Log" },
+			{ type = "info", id = "Timers", label = "Boss timers" },
+			{ type = "info", id = "Build", label = "Your build" },
+			{ type = "action", id = "Clear", label = "Clear the log", desc = "Resets it.", button = "Clear" },
 		},
 	}
 end
@@ -104,37 +118,36 @@ test("a layout that hides, repeats or invents a setting is refused", function()
 		end)
 		assert(not ok and string.find(tostring(err), problem, 1, true), problem .. " / " .. tostring(err))
 	end
-	rejects("on a page that does not exist: nil", function(_, s) s.ParryMode.page = nil end)
-	rejects("on a page that does not exist: Combat", function(l) l.pages = {} end)
-	rejects("has no section", function(_, s) s.ParryMode.section = nil end)
-	rejects("shown twice", function(l) l.rows[3].id = "Timers" end)
+	rejects("ParryMode has no place", function(l) table.remove(l.tabs[2].left[1]) end)
+	rejects("Clear has no place", function(l) l.tabs[2].right = {} end)
+	rejects("ParryMode is shown twice", function(l) table.insert(l.tabs[1].left[1], "ParryMode") end)
+	rejects("Nope is neither a setting nor a row", function(l) table.insert(l.tabs[1].left[1], "Nope") end)
+	rejects("*nope is not a part of the menu", function(l) table.insert(l.tabs[1].left[1], "*nope") end)
+	rejects("Combat is a tab twice", function(l) table.insert(l.tabs, l.tabs[2]) end)
+	rejects("Home is missing", function(l) l.tabs[1].name = "Farm" end)
+	rejects("on a tab that does not exist: Gone", function(l) l.homes.boss = "Gone" end)
+	rejects("defined twice", function(l) l.rows[3].id = "Timers" end)
 	rejects("has the id of a setting", function(l) l.rows[3].id = "ParryMode" end)
-	rejects("a setting that does not exist", function(l) l.rows[1].with = "Nope" end)
 	rejects("no description or button text", function(l) l.rows[3].button = nil end)
 	rejects("risky and on by default", function(_, s) s.InstaKillEnabled.default = true end)
 	rejects("risky default", function(_, s) s.ParryMode.options[1].risk = "Bad." end)
 	rejects("not a setting of type order", function(l) l.order = "FarmGoal" end)
-	rejects("which only the running order can show", function(l) l.order = nil end)
+	rejects("which only the running order can show", function(l) l.order = nil table.insert(l.tabs[1].left[1], "FarmQueue") end)
 	rejects("activity without a description", function(_, s) s.FarmQueue.options = { { key = "boss", label = "Boss" } } s.FarmQueue.default = { "boss" } end)
 	rejects("cannot be turned on", function(_, s) s.FarmQueueOn.options = { ACTIVITIES[1], ACTIVITIES[2] } end)
 end)
 
-test("rows keep their place, and controls of their own get no row", function()
-	local function ids(page, values)
-		local out = {}
-		local get = getter(values)
-		for _, item in Model.shown(model, page, function(id) return Schema.status(model.settings, id, get).shown end) do
-			table.insert(out, item.section or item.row.id)
-		end
-		return out
+test("rows keep their place, and a key goes with its toggle", function()
+	local ids = {}
+	for _, row in model.tabByName.Combat.columns[1][1].rows do
+		table.insert(ids, row.id)
 	end
-	eq(ids("Combat", {}), { "Defence", "Build", "ParryEnabled", "ParryLeadMs", "ParryMode", "Insta Kill", "InstaKillEnabled", "Log", "Clear" })
-	eq(ids("Farm", { FarmQueueOn = {} }), { "Along the way", "FarmAutoStats" })
-	eq(ids("Farm", { FarmGoal = "Bosses" }), { "Boss Farm", "FarmBossTargets", "Timers", "Along the way", "FarmAutoStats" })
-	eq(model.path.ParryKey, "Combat, Defence")
-	eq(model.path.FarmBossTargets, "Farm, Boss Farm")
-	eq(model.path.FarmGoal, "Farm")
-	eq(Model.usedWhen(model, model.byId.FarmBossTargets), "Only used when Goal is Farm Bosses, or the running order has Boss Farm")
+	eq(ids, { "Build", "ParryEnabled", "ParryLeadMs", "ParryMode" })
+	eq(model.tabByName.Home.columns[2][2].rows[1].arg, "Bosses")
+	eq(model.tabOf.ParryKey, "Combat")
+	eq(model.boxOf.ParryKey, "Defence")
+	eq(model.tabOf.FarmGoal, "Home")
+	eq(Model.usedWhen(model, model.byId.FarmBossTargets), "Only used when Goal is Farm Bosses, or your custom order has Boss Farm")
 	eq(Model.usedWhen(model, model.byId.ParryMode), nil)
 end)
 
@@ -146,11 +159,10 @@ test("the goal decides the plan, and only Custom can be rearranged", function()
 	eq(order, { "boss", "side" })
 	eq(editable, true)
 	eq(#(Model.running(model, getter({}))), 0)
-	local all = { a = true, b = true, c = true }
-	eq(Model.move({ "a", "b", "c" }, all, "c", -1), { "a", "c", "b" })
-	eq(Model.move({ "a", "b", "c" }, all, "a", -1), { "a", "b", "c" })
-	eq(Model.move({ "a", "b", "c" }, { a = true, c = true }, "c", -1), { "c", "a", "b" })
-	eq(Model.move({ "a" }, all, "ghost", 1), { "a" })
+	eq(Model.move({ "a", "b", "c" }, "c", -1), { "a", "c", "b" })
+	eq(Model.move({ "a", "b", "c" }, "a", -1), { "a", "b", "c" })
+	eq(Model.move({ "a", "b", "c" }, "a", 1), { "b", "a", "c" })
+	eq(Model.move({ "a" }, "ghost", 1), { "a" })
 end)
 
 test("a key belongs to one setting", function()
@@ -173,6 +185,7 @@ test("search finds settings by name, description, option and place", function()
 	eq(first("SUKUNA"), "FarmBossTargets")
 	eq(first("boss farm"), "FarmBossTargets")
 	eq(first("timing defence"), "ParryLeadMs")
+	eq(first("boss timers"), nil)
 	eq(first("zzz"), nil)
 end)
 
@@ -187,24 +200,20 @@ test("values read as words with units", function()
 	eq(Format.number(-1234567.25), "-1,234,567.25")
 	eq(Format.value(model.byId.ParryMode, "Smart"), "Parry and dodge")
 	eq(Format.value(model.byId.FarmBossTargets, {}), "None")
-	eq(Format.value(model.byId.FarmBossTargets, { Jogo = true }), "1 of 3")
-	eq(Format.value(model.byId.FarmBossTargets, { Yuta = true }, { { key = "Yuta", label = "Yuta" } }), "All")
-	eq(Format.default(model.byId.FarmBossTargets), "Default: Choso, Jogo.")
-	eq(Format.default(model.byId.ParryEnabled), "Default: off.")
-	eq(Format.default(model.byId.Clear), nil)
+	eq(Format.value(model.byId.FarmBossTargets, { Jogo = true }), "Jogo")
+	eq(Format.value(model.byId.FarmBossTargets, { Jogo = true, Choso = true, Sukuna = true }), "All 3")
+	eq(Format.value(model.byId.FarmBossTargets, { Yuta = true }, { { key = "Yuta", label = "Yuta" } }), "All 1")
+	eq(Format.value({ type = "number", unit = " runs", desc = "0 means no limit." }, 0), "No limit")
 	eq(Format.sentence("Turn on x first"), "Turn on x first.")
 	eq(Format.sentence("Gone."), "Gone.")
 	eq(Format.key("RightShift"), "Right Shift")
-	eq(Format.duration(102.9), "1:42")
-	eq(Format.duration(3725), "1:02:05")
-	eq(Format.escape("<b>&"), "&lt;b&gt;&amp;")
 end)
 
 test("status is never blank or stale", function()
 	local empty = Status.fill(nil)
 	eq(empty.state, "off")
 	eq(empty.headline, "Nothing is running")
-	eq(empty.action.id, "choose")
+	eq(empty.action.id, "start")
 	eq(Status.fill({ state = "paused" }).action.id, "resume")
 	eq(Status.fill({ state = "ready" }).action.id, "start")
 	local s = Status.fill({
@@ -217,27 +226,29 @@ test("status is never blank or stale", function()
 	eq((s.progress :: any).text, "62%")
 	eq(#s.steps, 3)
 	eq(Status.fill({ progress = { value = 1, max = 0 } }).progress, nil)
-	local text, running = Status.activityLine(s, model.activityById.boss, true, 1)
-	eq(text, "Fighting Jogo")
-	eq(running, true)
-	eq((Status.activityLine(s, model.activityById.jobs, true, 2)), "Ready, waiting for its turn")
-	eq((Status.activityLine(s, model.activityById.jobs, false, nil)), "Answers calls.")
 	local old = Status.stale(s)
 	eq(old.state, "waiting")
 	eq(old.why, "Nothing was reported for 10 s. Last: Fighting Jogo.")
 	eq(old.activities.boss, nil)
+	eq(#old.steps, 3)
+	-- a pause or a problem holds: its steps and its button stay
+	for state, expires in { working = true, waiting = true, paused = false, attention = false, ready = false, off = false } do
+		eq(Status.expires(Status.fill({ state = state })), expires)
+	end
 end)
 
 test("layout stays inside the screen", function()
 	for _, view in { { 1920, 1080, false }, { 1366, 700, false }, { 844, 354, true }, { 740, 324, true }, { 1180, 780, true } } do
 		for _, user in { 80, 100, 130 } do
-			local scale = Layout.scale(view[1], view[2], view[3], user)
+			local scale = Layout.scale(view[2], view[3], user)
 			local w, h = Layout.window(view[1], view[2], view[3], scale)
 			assert(w * scale <= view[1] and h * scale <= view[2], "window larger than the screen")
 		end
 	end
-	eq(Layout.scale(1000, 620, false, 100), 1)
-	eq(Layout.scale(700, 330, true, 100), 0.9)
+	eq(Layout.scale(768, false, 100), 1)
+	eq(Layout.scale(1440, false, 90), 1440 / 1080 * 0.9)
+	eq({ Layout.window(1920, 1080, false, 1) }, { 880, 600 })
+	eq({ Layout.window(844, 354, true, 1) }, { 828, 342 })
 	eq({ Layout.clamp(-40, 900, 200, 100, 1000, 600) }, { 0, 500 })
 	eq({ Layout.clamp(50, 50, 2000, 100, 1000, 600) }, { 0, 50 })
 	eq(Layout.valueAt(150, 100, 100, 0, 10), 5)
@@ -261,16 +272,19 @@ test("text contrast is at least 4.5 to 1", function()
 		print(string.format("  %s on %s %.1f", text, back, ratio))
 		assert(ratio >= 4.5, text .. " on " .. back .. " is " .. ratio)
 	end
-	for _, text in { "bone", "mute", "gold", "warn" } do
-		readable(text, "ground")
+	for _, back in { "box", "raised", "side", "bg" } do
+		for _, text in { "text", "soft", "mute", "accent", "bad", "why" } do
+			readable(text, back)
+		end
 	end
-	readable("bone", "field")
-	readable("mute", "field")
-	readable("ink", "bone")
-	for _, plane in Theme.plane do
-		readable(plane.text, plane.back)
-		readable(plane.buttonText, plane.button)
-	end
+	readable("text", "control")
+	readable("hint", "control")
+	readable("group", "side")
+	readable("white", "active")
+	readable("why", "need")
+	readable("ink", "accent")
+	readable("white", "alert")
+	readable("soft", "hover")
 end)
 
 print(passed .. " ui tests passed")

@@ -22,20 +22,36 @@ local function fire(ctx: any, actions: Actions, setting: Model.Row)
 	end
 end
 
--- Returns capture(id, done): the next key becomes that setting's key. Escape leaves it as it was,
+-- Returns capture(id): the next key becomes that setting's key. Escape leaves it as it was,
 -- Backspace clears it, and a key that already does something is refused with the reason.
-return function(ctx: any, actions: Actions): (string, () -> ()) -> ()
-	local capturing: ((KeyCode: Enum.KeyCode) -> ())?
+-- Also returns cancel(), for whatever takes the asking button off the screen.
+return function(ctx: any, actions: Actions): ((string) -> (), () -> ())
+	local function finish()
+		ctx.capturing = nil
+		ctx.changed()
+	end
+	local function take(id: string, code: Enum.KeyCode)
+		finish()
+		if code == Enum.KeyCode.Escape then
+			return
+		end
+		local name = if code == Enum.KeyCode.Backspace then Schema.NO_KEY else code.Name
+		local owner = Model.keyOwner(ctx.model, ctx.read, name, id)
+		if owner then
+			local title, text = Format.key(name) .. " is taken", owner.label .. " uses it. Pick another key."
+			ctx.notify({ title = title, text = text, kind = "error", again = true })
+		else
+			ctx:request(id, name)
+		end
+	end
 
 	Make.on(ctx.scope, UserInputService.InputBegan, function(input: InputObject, handled: boolean)
 		if input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return
 		end
 		local code = input.KeyCode
-		if capturing then
-			local fn = capturing
-			capturing = nil
-			fn(code)
+		if ctx.capturing then
+			take(ctx.capturing, code)
 		elseif code == Enum.KeyCode.Escape then
 			actions.cancel()
 		elseif handled or UserInputService:GetFocusedTextBox() then
@@ -52,22 +68,12 @@ return function(ctx: any, actions: Actions): (string, () -> ()) -> ()
 		end
 	end)
 
-	return function(id: string, done: () -> ())
-		if capturing then
-			capturing(Enum.KeyCode.Escape)
-		end
-		capturing = function(code: Enum.KeyCode)
-			local name = if code == Enum.KeyCode.Backspace then Schema.NO_KEY else code.Name
-			local owner = Model.keyOwner(ctx.model, ctx.read, name, id)
-			if code ~= Enum.KeyCode.Escape then
-				if owner then
-					local text = Format.key(name) .. " belongs to " .. owner.label .. "."
-					ctx.notify({ title = "Key already in use", text = text, kind = "error", again = true })
-				else
-					ctx:request(id, name)
-				end
-			end
-			done()
+	return function(id: string)
+		ctx.capturing = id
+		ctx.changed()
+	end, function()
+		if ctx.capturing then
+			finish()
 		end
 	end
 end

@@ -8,6 +8,7 @@ local ResumeRecord = {}
 local MAX_AGE_SECONDS = 180
 
 local FARM_IDS = {
+	"FarmGoal", -- the goal in the settings runs; the others are the old menu's switches
 	"FarmEnabled",
 	"FarmAutoBoss",
 	"FarmAutoRaid",
@@ -19,7 +20,7 @@ local COMPANION_IDS = { "FarmAutoStats", "ParryEnabled", "InstaKillEnabled" }
 
 export type Record = { jobId: string, at: number, activities: { string } }
 
--- isOn answers whether a toggle is on. Returns nil when there is nothing to carry on.
+-- isOn answers whether a toggle is on, and for FarmGoal whether a goal runs. Returns nil when there is nothing to carry on.
 function ResumeRecord.build(isOn: (string) -> boolean, jobId: string, now: number): Record?
 	local activities: { string } = {}
 	if isOn("FarmReroll") then
@@ -43,7 +44,7 @@ function ResumeRecord.build(isOn: (string) -> boolean, jobId: string, now: numbe
 	return { jobId = jobId, at = now, activities = activities }
 end
 
--- Returns the toggles to switch on, empty when the record is not from the teleport that just ended.
+-- Returns what to switch on, empty when the record is not from the teleport that just ended.
 function ResumeRecord.accept(record: any, jobId: string, now: number): { string }
 	local accepted: { string } = {}
 	if type(record) ~= "table" or type(record.at) ~= "number" or type(record.activities) ~= "table" then

@@ -1,38 +1,197 @@
 --!strict
--- What the menu needs beyond the settings: the order of the pages, the plan of the goal, and the
--- rows that store nothing. The game's ui module fills them with win:info and win:onPress.
--- Settings place themselves (page and section in settings.luau); rows here go next to them.
+-- Where every setting of the Calamity script is shown, what the goals run, and the rows and texts
+-- that store nothing. The game's ui module fills the rows with win:info and win:onPress.
+-- What each part means: src/ui/model.luau.
 
 local GoalPlan = require("./goal-plan")
 
-local LOG = "Fight log"
-
 return table.freeze({
-	pages = { "Fight", "Travel", "See", "Setup" },
 	goal = "FarmGoal",
+	hidden = { "reroll" }, -- no service runs it yet
+	unplaced = { "FarmRerollReincarnate" }, -- goes with it
 	order = "FarmQueue",
 	on = "FarmQueueOn",
 	plan = GoalPlan.plan,
 	activities = GoalPlan.activities,
-	rows = {
-		{ type = "info", id = "BossBoard", label = "Boss timers", with = "FarmBossTargets" },
-		{ type = "info", id = "JobNow", label = "Current job", with = "FarmJobWaitEnemies", before = true },
-		{ type = "info", id = "GradeNow", label = "Your grade", with = "FarmAutoVouch", before = true },
-		{ type = "info", id = "RaidNow", label = "Current raid", with = "FarmRaidArena", before = true },
-		{ type = "info", id = "RerollNow", label = "This life", with = "FarmRerollReincarnate", before = true },
-		{ type = "info", id = "StatPoints", label = "Unspent points", with = "FarmAutoStats", before = true },
+	homes = {
+		boss = "Bosses",
+		raid = "Auto raid",
+		jobs = "Auto job",
+		vouch = "Auto grade up",
+		assess = "Auto grade up",
+		stats = "Stat points",
+		nearby = "Combat",
+	},
+	explain = { "FarmFiller", "FarmMovePicks" },
+	values = { "ServerVersion", "LastError" },
 
-		{ type = "info", id = "BuildSummary", label = "How you fight", with = "BuildEnergy", before = true },
-		{ type = "info", id = "InstaKillNow", label = "Last use", with = "InstaKillRange" },
-		{ type = "info", id = "FightCounts", label = "This session", page = "Fight", section = LOG },
+	tabs = {
+		{
+			group = "Farm",
+			name = "Home",
+			left = { { "Now", "*now" }, { "While it runs", "FarmFiller", "FarmAutoCore", "FarmAutoFood" } },
+			right = {
+				{ "Worth doing now", "*steps" },
+				{ "What it will do", "*plan" },
+				{ "When to stop", "FarmStopLevel", "FarmStopMinutes" },
+			},
+		},
+		{
+			group = "Farm",
+			name = "Auto job",
+			goal = "job",
+			left = { { "Phone jobs", "JobNow", "FarmJobWaitEnemies", "FarmJobMaxFails" } },
+			right = { { "What it does", "*plan:job" } },
+		},
+		{
+			group = "Farm",
+			name = "Auto grade up",
+			goal = "grade",
+			left = { { "Grade", "GradeNow", "FarmAutoVouch", "FarmAutoAssess" } },
+			right = { { "What it does", "*plan:grade" } },
+		},
+		{
+			group = "Farm",
+			name = "Auto raid",
+			goal = "raid",
+			left = { { "Raid", "RaidNow", "FarmRaidArena", "FarmRaidGrade", "FarmRaidRuns", "FarmRaidAutoSkip" } },
+			right = { { "What it does", "*plan:raid" } },
+		},
+		{
+			group = "Farm",
+			name = "Bosses",
+			goal = "boss",
+			left = {
+				{ "Bosses", "BossBoard", "FarmBossTargets", "FarmBossSkipRewardCd", "FarmBossAboveLevel", "FarmMammoths" },
+			},
+			right = { { "What it does", "*plan:boss" } },
+		},
+		{
+			group = "Farm",
+			name = "Leveling",
+			goal = "level",
+			left = { { "What it does", "*plan:level" } },
+			right = {},
+		},
+		{
+			group = "Farm",
+			name = "Custom order",
+			goal = "custom",
+			left = { { "Your order", "*order" } },
+			right = { { "How it works", "*orderhelp" } },
+		},
+		{
+			group = "Farm",
+			name = "Stat points",
+			left = { { "Spending", "StatPoints", "FarmAutoStats", "FarmFocusStat", "FarmStatBatch" } },
+			right = {
+				{
+					"Limits",
+					"FarmStatMax_Strength",
+					"FarmStatMax_Defense",
+					"FarmStatMax_Agility",
+					"FarmStatMax_Intelligence",
+					"FarmStatMax_Barrier",
+					"FarmStatMax_Output",
+					"FarmStatMax_Reserves",
+				},
+			},
+		},
+
+		{
+			group = "Fight",
+			name = "Combat",
+			left = {
+				{ "Fighting", "FarmCombatStyle", "FarmDistance", "FarmMoves", "FarmMovePicks", "FarmCamera" },
+				{ "Your build", "BuildSummary", "BuildEnergy", "BuildFight" },
+			},
+			right = {
+				{ "Staying alive", "FarmLowHpSafe", "FarmRetreatHp", "FarmRestHp", "FarmReturnHp", "CombatSimpleDomain" },
+			},
+		},
+		{
+			group = "Fight",
+			name = "Auto parry",
+			left = { { "Parry", "ParryEnabled", "ParryMode", "ParryChance", "ParryLeadMs" } },
+			right = {
+				{ "What it answers", "ParryTargets", "ParryPlayers", "ParryAutoFace", "ParryComboBreaker" },
+				{ "On screen", "ParryShowHitboxes", "ParryThreatHud" },
+			},
+		},
+		{
+			group = "Fight",
+			name = "Fight extras",
+			left = { { "Insta Kill", "InstaKillEnabled", "InstaKillThreshold", "InstaKillRange", "InstaKillNow" } },
+			right = {
+				{ "Timed keys", "QteAutoClash", "QteAutoVeil", "QteAutoMomentum" },
+				{ "Fight log", "FightCounts", "FightLogCopy", "FightLogSave", "FightLogClear" },
+			},
+		},
+
+		{
+			group = "World",
+			name = "Travel",
+			left = { { "Go somewhere", "MoveTravelTarget", "TravelGo", "TravelStop", "TravelRefresh" } },
+			right = { { "How you travel", "MoveTravelMode", "MoveTravelSpeed" }, { "Shrines", "UnlockShrines" } },
+		},
+		{
+			group = "World",
+			name = "Movement",
+			left = { { "Fly", "MoveFly", "MoveFlySpeed" }, { "Walls", "MoveNoclip" } },
+			right = { { "Speed Boost", "MoveSpeedBoost", "MoveWalkSpeed" } },
+		},
+		{
+			group = "World",
+			name = "ESP",
+			left = { { "Labels through walls", "EspEnabled", "EspMaxDist" } },
+			right = { { "What you see", "EspCategories", "EspDetails" } },
+		},
+		{
+			group = "World",
+			name = "Visuals",
+			left = { { "Quest arrow", "QuestArrowEnabled", "QuestTrackMode", "QuestDisplay", "QuestNow" } },
+			right = { { "Light and effects", "WorldFullbright", "WorldNoFog", "WorldDisablePostFx" } },
+		},
+
+		{
+			group = "Settings",
+			name = "Safety",
+			left = {
+				{ "Mods", "GuardStaff", "GuardStaffAction", "StaffNow" },
+				{ "Your character", "GuardPermaProtect" },
+			},
+			right = { { "Server", "GuardAntiAfk", "UiAutoReexec", "SwitchServer" } },
+		},
+		{
+			group = "Settings",
+			name = "Menu",
+			left = { { "This menu", "UiHideKey", "UiPauseKey", "UiScale", "UiReduceMotion", "UiHideName" } },
+			right = { { "Performance", "PerfLowPower", "PerfFpsCap" } },
+		},
+
+		{
+			name = "Info",
+			pinned = true,
+			left = { { "About", "*about" }, { "GitHub", "*github" }, { "Your settings", "*file" } },
+			right = { { "What is new", "*news" }, { "Report a bug", "*report" }, { "Credits", "*credits" } },
+		},
+	},
+
+	rows = {
+		{ type = "info", id = "BossBoard", label = "Boss timers" },
+		{ type = "info", id = "JobNow", label = "Current job" },
+		{ type = "info", id = "GradeNow", label = "Your grade" },
+		{ type = "info", id = "RaidNow", label = "Current raid" },
+		{ type = "info", id = "StatPoints", label = "Unspent points" },
+		{ type = "info", id = "BuildSummary", label = "How you fight" },
+		{ type = "info", id = "InstaKillNow", label = "Last use" },
+		{ type = "info", id = "FightCounts", label = "This session" },
 		{
 			type = "action",
 			id = "FightLogCopy",
 			label = "Copy the log",
 			desc = "Puts the fights of this session on your clipboard.",
 			button = "Copy",
-			page = "Fight",
-			section = LOG,
 		},
 		{
 			type = "action",
@@ -40,8 +199,6 @@ return table.freeze({
 			label = "Save the log",
 			desc = "Writes it to a file in your executor's workspace folder.",
 			button = "Save",
-			page = "Fight",
-			section = LOG,
 		},
 		{
 			type = "action",
@@ -50,17 +207,13 @@ return table.freeze({
 			desc = "Empties the log and sets the counts to zero.",
 			button = "Clear",
 			confirm = "Clear the fight log?",
-			page = "Fight",
-			section = LOG,
 		},
-
 		{
 			type = "action",
 			id = "TravelGo",
 			label = "Go there",
 			desc = "Starts the trip to the destination above.",
 			button = "Go There",
-			with = "MoveTravelTarget",
 		},
 		{
 			type = "action",
@@ -68,7 +221,6 @@ return table.freeze({
 			label = "Stop the trip",
 			desc = "Stops at once and gives you back control.",
 			button = "Stop",
-			with = "MoveTravelTarget",
 		},
 		{
 			type = "action",
@@ -76,7 +228,6 @@ return table.freeze({
 			label = "Update the list",
 			desc = "Looks again for people, shops and shrines near you.",
 			button = "Refresh List",
-			with = "MoveTravelTarget",
 		},
 		{
 			type = "action",
@@ -84,12 +235,9 @@ return table.freeze({
 			label = "Unlock all shrines",
 			desc = "Visits every shrine you have not found, so you can travel to them in the game. About 35 seconds each.",
 			button = "Start",
-			page = "Travel",
-			section = "Go somewhere",
 		},
-
-		{ type = "info", id = "QuestNow", label = "Pointing to", with = "QuestArrowEnabled" },
-		{ type = "info", id = "StaffNow", label = "Mods in this server", with = "GuardStaffAction" },
+		{ type = "info", id = "QuestNow", label = "Pointing to" },
+		{ type = "info", id = "StaffNow", label = "Mods in this server" },
 		{
 			type = "action",
 			id = "SwitchServer",
@@ -97,8 +245,24 @@ return table.freeze({
 			desc = "Leaves this server and joins another public one.",
 			button = "Switch",
 			confirm = "Leave this server?",
-			page = "Setup",
-			section = "Safety",
 		},
+	},
+
+	info = {
+		-- Until this file is in the repo the name is text. Raise the number when the picture changes.
+		logo = {
+			url = "https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/assets/logo-128.png",
+			file = "KyubiLogo-1.png",
+		},
+		checked = "1328",
+		link = "github.com/kitsuneislife/kyubi",
+		file = "KyubiCalamity.json",
+		news = {
+			date = "2026-12-29",
+			title = "Boss cores are collected again",
+			text = "After a boss dies, kyubi breaks the seal on what it leaves behind, so you get the Curse EXP and grade EXP.",
+		},
+		credits = { { "Made by", "kitsuneislife" }, { "Started from", "Fluffy, by bevankeren" } },
+		origin = "The Calamity code began as a port of Fluffy (github.com/bevankeren/linkstart) and is being rewritten piece by piece.",
 	},
 })

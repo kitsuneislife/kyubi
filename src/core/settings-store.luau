@@ -521,6 +521,14 @@ function SettingsStore.save(self: Store): (boolean, string?)
 	return true, nil
 end
 
+-- Saves a change that is still waiting, when the script closes.
+function SettingsStore.flush(self: Store): (boolean, string?)
+	if not self._dirtyAt then
+		return true, nil
+	end
+	return self:save()
+end
+
 -- Call a few times per second: saves once the player stops changing things. Returns
 -- false and the reason when a save that was due failed; it is tried again later.
 function SettingsStore.step(self: Store): (boolean, string?)

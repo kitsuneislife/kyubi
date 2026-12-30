@@ -351,6 +351,10 @@ Types.Color3 = library("Color3", {
 	new = function(r, g, b)
 		return c3(num(r, "Color3.new"), num(g, "Color3.new"), num(b, "Color3.new"))
 	end,
+	fromHex = function(hex)
+		local n = tonumber((string.gsub(hex, "#", "")), 16) or error("Color3.fromHex expects a colour, got " .. tostring(hex), 2)
+		return c3(math.floor(n / 65536) / 255, math.floor(n / 256) % 256 / 255, n % 256 / 255)
+	end,
 	fromRGB = function(r, g, b)
 		return c3(num(r, "Color3.fromRGB") / 255, num(g, "Color3.fromRGB") / 255, num(b, "Color3.fromRGB") / 255)
 	end,
@@ -443,6 +447,8 @@ enum("FillDirection", { "Horizontal", "Vertical" })
 enum("HorizontalAlignment", { "Center", "Left", "Right" })
 enum("VerticalAlignment", { "Center", "Top", "Bottom" })
 enum("ZIndexBehavior", { "Global", "Sibling" })
+enum("ScreenInsets", { "None", "DeviceSafeInsets", "CoreUISafeInsets" })
+enum("ScrollingDirection", { "X", "Y", "XY" })
 enum("LineJoinMode", { "Round", "Bevel", "Miter" })
 enum("ApplyStrokeMode", { "Contextual", "Border" })
 enum("ResamplerMode", { "Default", "Pixelated" })
@@ -497,6 +503,13 @@ Types.RaycastParams = library("RaycastParams", {
 	new = record("RaycastParams", function()
 		local r = queryDefaults()
 		r.IgnoreWater = false
+		function r:AddToFilter(instances)
+			local list = table.clone(self.FilterDescendantsInstances)
+			for _, instance in if type(instances) == "table" then instances else { instances } do
+				table.insert(list, instance)
+			end
+			self.FilterDescendantsInstances = list
+		end
 		return r
 	end),
 })
@@ -506,6 +519,12 @@ Types.OverlapParams = library("OverlapParams", {
 		r.MaxParts = 0
 		return r
 	end),
+})
+
+Types.TweenInfo = library("TweenInfo", {
+	new = function(time)
+		return { Time = time or 1 }
+	end,
 })
 
 Types.valueType = valueType

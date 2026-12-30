@@ -471,6 +471,81 @@ test("phone job: goes to the pin and fights what is there", function()
 	s.advance(8)
 	clean(s, "job")
 end)
+test("waiting for a job call: fights back when hit", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(3)
+	s.fromServer("Phone", "State", { State = "waiting" })
+	assert(#s.called("VirtualKeys", "M1") == 0, "punched before anyone came")
+	s.enemy({ at = s.position() + Vector3.new(6, 0, 0), health = 500 })
+	s.world.data.behaviors.InCombat = {} -- the game marks whoever is hit
+	for hit = 1, 3 do
+		s.advance(0.5)
+		s.hurt({ model = s.world.character, humanoid = s.world.humanoid }, 100 - hit * 5)
+	end
+	s.advance(4)
+	assert(#s.called("VirtualKeys", "M1") > 5, "did not fight back: " .. s.status())
+	clean(s, "hit while waiting")
+end)
+-- Low on energy with one move that costs more
+local function lowEnergy(s, energy, most)
+	local character = s.ctx().Character
+	local read = character.profile
+	character.profile = function()
+		local profile = table.clone(read())
+		profile.energy, profile.energyNow, profile.energyMax = "normal", energy, most
+		profile.moves = { { name = "Harness Move", kind = "area", cost = 20, ready = false, why = "energy" } }
+		return profile
+	end
+	character.moveSettings = function()
+		return { mode = "all" }
+	end
+end
+test("low energy: charges at rest, never in a raid", function()
+	local s = booted()
+	lowEnergy(s, 5, 100)
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(1)
+	assert(s.ctx().farm.chargingCeNow, "does not charge at rest: " .. s.status())
+	s.toggle("FarmAutoPhoneJobs", false)
+	s.raidRing("pit")
+	s.toggle("FarmAutoRaid", true)
+	s.advance(60)
+	s.startRaid("pit")
+	local foe = s.raidFoe("pit", Vector3.new(10, 3, 0))
+	for _ = 1, 20 do
+		s.ctx().farm.sustainState.charge = nil -- no rest after a charge that gained nothing
+		s.advance(0.25)
+		assert(not s.ctx().farm.chargingCeNow, "charges with an enemy near: " .. s.status())
+	end
+	s.hurt(foe, 0)
+	s.raidState({ State = "rest" })
+	s.ctx().farm.sustainState.charge = nil
+	s.advance(1)
+	assert(not s.ctx().farm.chargingCeNow, "charges between waves: " .. s.status())
+	clean(s, "raid on low energy")
+end)
+test("veil quest: a small energy maximum does not charge for ever", function()
+	for _, case in { { now = 30, most = 30, wait = 5 }, { now = 20, most = 40, wait = 27 } } do
+		local s = booted()
+		lowEnergy(s, case.now, case.most)
+		local ctx, cast = s.ctx(), 0
+		ctx.GameAdapter.fireHotbarMove = function(name)
+			cast += if name == "Veil" then 1 else 0
+		end
+		ctx.Movement.resolvePrimaryQuestPin = function()
+			return { kind = "veil", pos = s.position(), title = "Raise a veil" }
+		end
+		ctx.SideQuests.step = function(char, hrp, hum, dt, now)
+			return ctx.Automation.kit.stepStory(char, hrp, hum, dt, now)
+		end
+		s.toggle("FarmAutoClanQuests", true)
+		s.advance(case.wait)
+		assert(cast > 0, "never cast: " .. s.status())
+		assert(not ctx.farm.chargingCeNow, "still charging: " .. s.status())
+		clean(s, "veil quest")
+	end
+end)
 
 -- Trips ------------------------------------------------------------------------------------------------
 test("low health: the safe pocket holds the character under the ground", function()
@@ -550,6 +625,122 @@ test("a new run restores settings, and starts nothing", function()
 	local again = booted({ store = store })
 	assert(again.library.Toggles.WorldFullbright.Value == true, "WorldFullbright was not restored")
 	assert(again.library.Toggles.FarmAutoBoss.Value == false, "a farm started by itself")
+end)
+local SETTINGS_FILE = "KyubiCalamity.json"
+test("a setting has one value: in the store, the old modules, the menu and the file", function()
+	local s = booted()
+	local ctx = s.ctx()
+	s.option("GuardStaffAction", "Hop")
+	assert(ctx.store:get("GuardStaffAction") == "hop" and ctx.S.guard.staffAction == "Hop", "menu to store")
+	ctx.store:set("FarmDistance", 9)
+	assert(ctx.S.farm.distance == 9 and s.library.Options.FarmDistance.Value == 9, "store to menu")
+	s.option("FarmPriority1", s.library.Options.FarmPriority2.Value)
+	assert(ctx.S.farm.priority[1] == s.library.Options.FarmPriority1.Value, "priority")
+	assert(ctx.S.farm.priority[1] ~= ctx.S.farm.priority[2], "a priority is there twice")
+	ctx.Unload() -- before the save was due
+	assert(string.find(s.store.files[SETTINGS_FILE] or "", '"hop"', 1, true), "not saved when it closed")
+	local store = Scenario.newStore()
+	store.files = s.store.files
+	local again = booted({ store = store })
+	assert(again.ctx().S.farm.distance == 9 and again.library.Options.GuardStaffAction.Value == "Hop", "not restored")
+	clean(again, "restore")
+end)
+test("only the teleport into a raid starts the goal again", function()
+	local s = booted()
+	local ctx = s.ctx()
+	ctx.store:set("FarmGoal", "raid")
+	ctx.store:set("ParryEnabled", true)
+	s.advance(4)
+	assert(not ctx.goals:running(), "choosing a goal started it")
+	ctx.goals:start()
+	s.tree.setAttr(s.world.player, "InRaid", "x")
+	s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	local files = {}
+	for name, text in s.store.files do
+		text = string.gsub(text, "harness%-job", "another server")
+		files[name] = string.gsub(text, '"at":%s*(%d+)', function(at)
+			return '"at":' .. tonumber(at) - 60 -- each fake world starts its clock anew
+		end)
+	end
+	local store = Scenario.newStore()
+	store.files = files
+	local arrived = booted({ store = store }).ctx()
+	assert(arrived.goals:running() and arrived.store:get("FarmGoal") == "raid", "the goal did not carry on")
+	assert(arrived.S.parry.enabled, "parry did not carry on")
+	local later = Scenario.newStore() -- the record is gone once used
+	later.files = store.files
+	local again = booted({ store = later }).ctx()
+	assert(again.store:get("FarmGoal") == "raid" and not again.goals:running(), "a saved goal started by itself")
+	assert(not again.S.parry.enabled, "parry started by itself")
+end)
+test("the lists show what the game has", function()
+	local s = booted()
+	local store = s.ctx().store
+	table.insert(s.ctx().scene.JournalMod.Bosses, { Key = "TojiKey", Name = "Toji" })
+	s.advance(6)
+	local offers = store:optionsFor("FarmBossTargets")
+	assert(offers[1].key == "TojiKey" and offers[1].available, "bosses do not come from the journal")
+	assert(store:get("FarmBossTargets").TojiKey, "the choice was lost with the new name")
+	assert(s.ctx().S.farm.bossTargets.Toji, "the farm does not know the chosen boss")
+	assert(#store:optionsFor("MoveTravelTarget") > 1, "no destinations")
+	assert(store:status("FarmStatMax_Output").enabled == false, "a stat we can't read is usable")
+	s.advance(40)
+	clean(s, "live lists")
+end)
+test("the status follows the goal from choice to pause", function()
+	local s = booted()
+	local ctx = s.ctx()
+	local states, reports = {}, 0
+	ctx.status:onChange(function(raw)
+		reports += 1
+		if states[#states] ~= raw.state then
+			table.insert(states, raw.state)
+		end
+	end)
+	ctx.store:set("FarmGoal", "level")
+	s.advance(1)
+	assert(not ctx.goals:running(), "choosing a goal started it")
+	assert(ctx.status:press("start") and ctx.goals:running(), "start")
+	s.advance(20)
+	assert(reports >= 5, "too few reports: " .. reports)
+	ctx.status:press("pause")
+	assert(not ctx.goals:running() and ctx.store:get("FarmGoal") == "level", "pause lost the goal")
+	ctx.status:press("resume")
+	assert(ctx.goals:running(), "resume")
+	ctx.store:set("FarmGoal", "raid")
+	ctx.status:press("goal-changed")
+	assert(not ctx.goals:running() and ctx.status:report().state == "ready", "the new goal waits for Start")
+	assert(states[1] == "off" and states[2] == "ready", table.concat(states, ","))
+	assert(table.find(states, "paused"), table.concat(states, ","))
+	clean(s, "status")
+end)
+test("what fights or moves is off on a new run, also when it was saved on", function()
+	local s = booted()
+	s.toggle("ParryEnabled", true)
+	s.toggle("MoveFly", true)
+	s.advance(4)
+	local store = Scenario.newStore()
+	store.files = s.store.files
+	local again = booted({ store = store })
+	for _, id in { "ParryEnabled", "MoveFly" } do
+		assert(again.library.Toggles[id].Value == false, id .. " started by itself")
+	end
+	assert(again.ctx().S.parry.enabled == false, "the old modules think it is on")
+end)
+test("the settings of the old hub are carried over, and its file is kept", function()
+	local store = Scenario.newStore()
+	local old = '{"GuardStaffAction":"Hop","FarmDistance":8,"ParryEnabled":true,"FarmSkills":["Slot 1"]}'
+	store.files[SETTINGS_FILE] = old
+	local s = booted({ store = store })
+	local ctx = s.ctx()
+	assert(ctx.store:get("GuardStaffAction") == "hop" and ctx.S.farm.distance == 8, "values lost")
+	assert(ctx.store:get("FarmMoves") == "picks", "move slots lost")
+	assert(ctx.S.parry.enabled == false, "parry started by itself")
+	assert(s.store.files["KyubiCalamity.old.json"] == old, "no copy of the old file")
+	s.toggle("WorldFullbright", true)
+	s.advance(4)
+	assert(s.store.files[SETTINGS_FILE] ~= old, "never saved in the new form")
+	clean(s, "migration")
 end)
 
 print(string.format("boot_spec: %d passed, %d failed, %d known bugs (bundle of %d bytes)", passed, failed, known, Scenario.sourceBytes))

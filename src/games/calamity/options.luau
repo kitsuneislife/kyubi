@@ -3,8 +3,7 @@
 return function(ctx)
 	local hub = ctx.hub
 	local RunService = game:GetService("RunService")
-	local BossNames = require("./farm/boss-names")
-	local warn = hub.warn
+		local warn = hub.warn
 	local print = hub.print
 	local LocalPlayer = ctx.LocalPlayer
 	local AC_LIMITS = ctx.AC_LIMITS
@@ -125,7 +124,7 @@ return function(ctx)
 
 			-- Hide My Name (Stream Privacy)
 			local origNameLabels = {}
-			local function applyHideName(on)
+			function ctx.applyHideName(on)
 				S.ui.hideName = on and true or false
 				if Window then
 					if type(Window.SetUsername) == "function" then
@@ -212,55 +211,12 @@ return function(ctx)
 				if isAliveEpoch() then applyIslandVisibility(S.ui.showIsland ~= false) end
 			end)
 
-			-- Multi-select helper supporting 1-to-many field mappings cleanly
-			local function bindGroupedFlags(box, id, text, targetTbl, specs, tooltip)
-				local values, defaults = {}, {}
-				for _, sp in ipairs(specs) do
-					local label, fields = sp[1], sp[2]
-					values[#values + 1] = label
-					if targetTbl[fields[1]] == true then
-						defaults[#defaults + 1] = label
-					end
-				end
-				local ready = false
-				local opt = box:AddDropdown(id, {
-					Text = text, Values = values, Default = defaults, Multi = true, AllowNull = true, Tooltip = tooltip,
-					Callback = function(selected)
-						if not ready then return end
-						local sel = type(selected) == "table" and selected or {}
-						for _, sp in ipairs(specs) do
-							local on = (sel[sp[1]] == true)
-							for _, f in ipairs(sp[2]) do
-								targetTbl[f] = on
-							end
-						end
-					end,
+			-- A list of which any number can be chosen, with what the settings store offers
+			local function bindSet(box, id, text, tooltip)
+				return box:AddDropdown(id, {
+					Text = text, Values = ctx.settings.labels(id), Default = ctx.settings.controlValue(id),
+					Multi = true, AllowNull = true, Tooltip = tooltip,
 				})
-				ready = true
-				return opt
-			end
-
-			-- Multi-select helper binding directly to a boolean key map (e.g. S.farm.skills)
-			local function bindBooleanMap(box, id, text, targetMap, orderedValues, tooltip)
-				local defaults = {}
-				for _, label in ipairs(orderedValues) do
-					if targetMap[label] == true then
-						defaults[#defaults + 1] = label
-					end
-				end
-				local ready = false
-				local opt = box:AddDropdown(id, {
-					Text = text, Values = orderedValues, Default = defaults, Multi = true, AllowNull = true, Tooltip = tooltip,
-					Callback = function(selected)
-						if not ready then return end
-						local sel = type(selected) == "table" and selected or {}
-						for _, label in ipairs(orderedValues) do
-							targetMap[label] = (sel[label] == true)
-						end
-					end,
-				})
-				ready = true
-				return opt
 			end
 
 			local ui = {}
@@ -343,98 +299,75 @@ return function(ctx)
 
 				local tgParry = gbParry:AddToggle("ParryEnabled", {
 					Text    = "Auto Parry",
-					Default = S.parry.enabled,
+					Default = ctx.settings.controlValue("ParryEnabled"),
 					Tooltip = "Automatically blocks, parries, and dodges incoming swings, ranged shots, and skills.",
-					Callback = function(v)
-						S.parry.enabled = v
-						if not v then
-							GameAdapter.releaseBlock("toggle_off")
-						end
-					end,
 				})
 				ctx.Toggles.ParryEnabled = tgParry
 				tgParry:AddKeyPicker("ParryKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Parry" })
 
 				gbParry:AddDropdown("ParryMode", {
 					Text    = "Defense Style",
-					Default = S.parry.mode,
+					Default = ctx.settings.controlValue("ParryMode"),
 					Values  = { "Smart (Parry+Dodge)", "Parry Only", "Dodge Only" },
 					Tooltip = "Smart parries normal swings and rolls away from unblockable skills or grabs.",
-					Callback = function(v) S.parry.mode = v end,
 				})
 
 				gbParry:AddSlider("ParryChance", {
 					Text     = "Parry Chance",
-					Default  = S.parry.parryChance,
+					Default  = ctx.settings.controlValue("ParryChance"),
 					Min      = 1,
 					Max      = 100,
 					Rounding = 0,
 					Suffix   = "%",
 					Tooltip  = "Lower slightly below 100% if you want occasional natural misses.",
-					Callback = function(v) S.parry.parryChance = v end,
 				})
 
 				gbParry:AddSlider("ParryLeadMs", {
 					Text     = "Timing Adjustment",
-					Default  = S.parry.leadMs,
+					Default  = ctx.settings.controlValue("ParryLeadMs"),
 					Min      = -25,
 					Max      = 60,
 					Rounding = 0,
 					Suffix   = "ms",
 					Tooltip  = "Fine-tune reaction timing (raise slightly if your ping fluctuates).",
-					Callback = function(v) S.parry.leadMs = v end,
 				})
 
-				bindGroupedFlags(gbParry, "ParryTargets", "Block Attacks From", S.parry, {
-					{ "Players",              { "parryPlayers" } },
-					{ "Sorcerers & Bosses",   { "parryNpcs" } },
-					{ "Curses & Summons",     { "parryCurses", "parryShikigami" } },
-					{ "Projectiles & Skills", { "parryProjectiles", "parryAoE" } },
-				}, "Choose which enemies and attack types trigger automatic defense.")
+				bindSet(gbParry, "ParryTargets", "Block Attacks From", "Choose which enemies and attack types trigger automatic defense.")
+
+				gbParry:AddToggle("ParryPlayers", {
+					Text    = "Block Players Too",
+					Default = ctx.settings.controlValue("ParryPlayers"),
+					Tooltip = "Also defend against attacks from other players.",
+				})
 
 				gbParry:AddToggle("ParryAutoFace", {
 					Text    = "Face Attacker",
-					Default = S.parry.autoFace,
+					Default = ctx.settings.controlValue("ParryAutoFace"),
 					Tooltip = "Guard only covers the front, so this turns you toward the attack first.",
-					Callback = function(v) S.parry.autoFace = v end,
 				})
 
 				gbParry:AddToggle("ParryComboBreaker", {
 					Text    = "Combo Breaker",
-					Default = S.parry.comboBreaker,
+					Default = ctx.settings.controlValue("ParryComboBreaker"),
 					Tooltip = "Uses Burst when you are stuck in a combo or your guard breaks. Needs the Burst skill, rejoin after learning it.",
-					Callback = function(v) S.parry.comboBreaker = v end,
 				})
 
 				gbParry:AddToggle("ParryShowHitboxes", {
 					Text    = "Show Attack Ranges",
-					Default = S.parry.showHitboxes,
+					Default = ctx.settings.controlValue("ParryShowHitboxes"),
 					Tooltip = "Draws live 3D attack lanes, rings, and incoming shots around your character.",
-					Callback = function(v)
-						S.parry.showHitboxes = v
-						if not v and ctx.HitboxMath then
-							ctx.HitboxMath.clearVisualizer()
-						end
-					end,
 				})
 
 				gbParry:AddToggle("ParryThreatHud", {
 					Text    = "On-Screen Status Bar",
-					Default = S.parry.threatHud,
+					Default = ctx.settings.controlValue("ParryThreatHud"),
 					Tooltip = "Shows a compact draggable defense bar on screen.",
-					Callback = function(v) S.parry.threatHud = v end,
 				})
 
 				local tgInsta = gbInsta:AddToggle("InstaKillEnabled", {
 					Text    = "Insta Kill",
-					Default = S.farm.instaKill,
+					Default = ctx.settings.controlValue("InstaKillEnabled"),
 					Tooltip = "Kills damaged enemies your game controls (green). Red ones are run by the server, so they get finished once they're down.",
-					Callback = function(v)
-						S.farm.instaKill = v
-						if not v and InstaKill and type(InstaKill.reset) == "function" then
-							InstaKill.reset()
-						end
-					end,
 				})
 				ctx.Toggles.InstaKillEnabled = tgInsta
 				gbInsta:AddLabel("The server can notice this. Your account may be punished.", true)
@@ -442,47 +375,42 @@ return function(ctx)
 
 				gbInsta:AddSlider("InstaKillThreshold", {
 					Text     = "HP Threshold",
-					Default  = S.farm.instaKillThreshold,
+					Default  = ctx.settings.controlValue("InstaKillThreshold"),
 					Min      = 5,
 					Max      = 100,
 					Rounding = 0,
 					Suffix   = "%",
 					Tooltip  = "Enemy HP percentage where Insta Kill finishes them off (bosses always require at least one hit for drop credit).",
-					Callback = function(v) S.farm.instaKillThreshold = v end,
 				})
 
 				gbInsta:AddSlider("InstaKillRange", {
 					Text     = "Kill Range",
-					Default  = S.farm.instaKillRange,
+					Default  = ctx.settings.controlValue("InstaKillRange"),
 					Min      = 15,
 					Max      = 250,
 					Rounding = 0,
 					Suffix   = "m",
 					Tooltip  = "Maximum distance around your character to finish damaged enemies.",
-					Callback = function(v) S.farm.instaKillRange = v end,
 				})
 
 				ui.lblInstaKillStatus = gbInsta:AddLabel("Status: Off", true)
 
 				gbQte:AddToggle("QteAutoClash", {
 					Text    = "Auto Clash",
-					Default = S.qte.autoClash,
+					Default = ctx.settings.controlValue("QteAutoClash"),
 					Tooltip = "Automatically presses the screen keys to win weapon and fist clashes.",
-					Callback = function(v) S.qte.autoClash = v end,
 				})
 
 				gbQte:AddToggle("QteAutoVeil", {
 					Text    = "Auto Barrier Chant",
-					Default = S.qte.autoVeilChant,
+					Default = ctx.settings.controlValue("QteAutoVeil"),
 					Tooltip = "Automatically presses the chant keys when raising a barrier.",
-					Callback = function(v) S.qte.autoVeilChant = v end,
 				})
 
 				gbQte:AddToggle("QteAutoMomentum", {
 					Text    = "Auto Beat Combo",
-					Default = S.qte.autoMomentum,
+					Default = ctx.settings.controlValue("QteAutoMomentum"),
 					Tooltip = "Automatically hits timed skill combo rings.",
-					Callback = function(v) S.qte.autoMomentum = v end,
 				})
 
 				-- Combat Log moved to its own page: Combat stays at three cards.
@@ -555,6 +483,9 @@ return function(ctx)
 				}
 
 				local syncFarmStopCleanup = function() end
+				local function farmSwitched()
+					if not Library:IsHeld() then ctx.settings.switchFarm() end
+				end
 
 				safeSection("Priority Queue", function()
 				-- 2A. PRIORITY QUEUE
@@ -595,6 +526,7 @@ return function(ctx)
 					Tooltip = "Runs Priority 1 to 5 in order (automatically falls through when bosses are on cooldown). Leave off if you prefer using a single tab's dedicated Auto toggle.",
 					Callback = function(v)
 						S.farm.enabled = v
+						farmSwitched()
 						if not v then syncFarmStopCleanup() end
 					end,
 				})
@@ -610,54 +542,39 @@ return function(ctx)
 						Tooltip = (idxCopy == 1)
 							and "Highest priority activity. If all selected bosses are on cooldown, Priority Queue runs Priority 2 automatically."
 							or ("Fallback activity #" .. idxCopy .. " when higher priorities are on cooldown or unavailable."),
-						Callback = function(v)
-							if type(S.farm.priority) ~= "table" then S.farm.priority = {} end
-							S.farm.priority[idxCopy] = v
-						end,
 					})
 				end
 
 				gbCombat:AddDropdown("FarmCombatStyle", {
 					Text    = "Combat Style",
-					Default = S.farm.style,
+					Default = ctx.settings.controlValue("FarmCombatStyle"),
 					Values  = { "Stay Behind", "Stay Below", "Hover Above", "Circle Around" },
 					Tooltip = "Choose how your character positions during fights (Stay Below keeps you underneath enemies out of frontal swings).",
-					Callback = function(v)
-						S.farm.style = v
-						if v ~= "Stay Below" and Automation and type(Automation.dismountUnderneath) == "function" then
-							Automation.dismountUnderneath()
-						end
-					end,
 				})
 
 				gbCombat:AddSlider("FarmDistance", {
 					Text     = "Keep Distance",
-					Default  = S.farm.distance,
+					Default  = ctx.settings.controlValue("FarmDistance"),
 					Min      = 3,
 					Max      = 14,
 					Rounding = 0,
 					Suffix   = "m",
 					Tooltip  = "Distance to your target. 5 hits fastest with Stay Below.",
-					Callback = function(v) S.farm.distance = v end,
 				})
 
 				gbCombat:AddToggle("FarmLowHpSafe", {
 					Text    = "Safe Retreat on Low HP",
-					Default = S.farm.lowHpSafe == true,
+					Default = ctx.settings.controlValue("FarmLowHpSafe"),
 					Tooltip = "Leaves the fight below 35% HP, heals out of reach and returns at 70%. Rests after a fight that ended below 45%.",
-					Callback = function(v) S.farm.lowHpSafe = v end,
 				})
 
-				bindBooleanMap(gbCombat, "FarmSkills", "Use Skills", S.farm.skills, {
-					"Slot 1",
-					"Slot 2",
-					"Slot 3",
-					"Slot 4",
-					"Slot 5",
-					"Slot 6",
-					"Slot 7",
-					"Slot 8",
-				}, "Choose which hotbar skill slots Auto Farm weaves between weapon combos.")
+				gbCombat:AddDropdown("FarmMoves", {
+					Text    = "Moves",
+					Default = ctx.settings.controlValue("FarmMoves"),
+					Values  = ctx.settings.labels("FarmMoves"),
+					Tooltip = "Which moves a fight may use between weapon combos.",
+				})
+				bindSet(gbCombat, "FarmMovePicks", "My Moves", "Used when Moves is set to your own picks.")
 
 				gbCombat:AddDivider("Live Progress")
 				ui.lblFarmStatus = gbCombat:AddLabel("Status: Idle", true)
@@ -687,6 +604,7 @@ return function(ctx)
 					Tooltip = "Farm selected bosses directly.",
 					Callback = function(v)
 						S.farm.autoBoss = v
+						farmSwitched()
 						if not v then syncFarmStopCleanup() end
 					end,
 				})
@@ -695,11 +613,8 @@ return function(ctx)
 
 				gbBossCfg:AddToggle("FarmAutoCore", {
 					Text    = "Auto Pick Up Core",
-					Default = true,
+					Default = ctx.settings.controlValue("FarmAutoCore"),
 					Tooltip = "After a boss dies, go to its core and pick it up so the drops count. Works inside every auto farm. Finds the core by the word 'core' in the pickup's text or name.",
-					Callback = function(v)
-						S.farm.autoCore = v
-					end,
 				})
 
 				gbBossCfg:AddButton({
@@ -711,33 +626,13 @@ return function(ctx)
 					end,
 				})
 
-				do
-					-- The list is the game's own journal, so a boss the game adds later shows up without an update. Read its plain table
-					-- only: calling the boss scanner while the menu is being built lowered the thread's permission level, which broke
-					-- this section and every one after it.
-					local journal = ctx.scene.JournalMod
-					local bosses = journal and type(journal.Bosses) == "table" and journal.Bosses or {}
-					local bossLabels = BossNames.labels(bosses, {
-						"Choso", "Naoya Zenin", "Jogo", "Hanami", "Toji Fushiguro", "Yuta Okkotsu", "Mei Mei", "Maki Zen'in",
-						"Higuruma", "Sukuna", "Gojo", "Yago", "Megumi",
-					})
-					-- The default choices, under the names the journal uses
-					for label, on in pairs(table.clone(S.farm.bossTargets)) do
-						local boss = on and BossNames.fromLabel(bosses, label)
-						if boss then
-							S.farm.bossTargets[label] = nil
-							S.farm.bossTargets[tostring(boss.Name or boss.Key)] = true
-						end
-					end
-					bindBooleanMap(gbBossCfg, "FarmBossTargets", "Target Bosses", S.farm.bossTargets, bossLabels,
-						"Select which bosses to farm. Bosses the game lists are added automatically; new ones start off.")
-				end
+				bindSet(gbBossCfg, "FarmBossTargets", "Target Bosses",
+					"Select which bosses to farm. Bosses the game lists are added automatically; new ones start off.")
 
 				gbBossCfg:AddToggle("FarmBossSkipRewardCd", {
 					Text    = "Skip Reward Cooldown",
-					Default = false,
+					Default = ctx.settings.controlValue("FarmBossSkipRewardCd"),
 					Tooltip = "Skip bosses while their reward cooldown is active.",
-					Callback = function(v) S.farm.bossSkipRewardCd = v end,
 				})
 
 				ui.lblBossTimers = gbBossLive:AddLabel("Checking timers...", true)
@@ -767,6 +662,7 @@ return function(ctx)
 					Tooltip = "Enter and clear your selected raid arena.",
 					Callback = function(v)
 						S.farm.autoRaid = v
+						farmSwitched()
 						if not v then syncFarmStopCleanup() end
 					end,
 				})
@@ -775,22 +671,20 @@ return function(ctx)
 
 				gbRaidCfg:AddToggle("FarmRaidAutoSkip", {
 					Text    = "Auto Skip Wave",
-					Default = false,
+					Default = ctx.settings.controlValue("FarmRaidAutoSkip"),
 					Tooltip = "Auto vote skip during the rest timer between raid waves.",
-					Callback = function(v) S.farm.raidAutoSkip = v end,
 				})
 
 				gbRaidCfg:AddDropdown("FarmRaidArena", {
 					Text    = "Raid Location",
-					Default = S.farm.raidArena,
+					Default = ctx.settings.controlValue("FarmRaidArena"),
 					Values  = { "Disciplinary Pit (Endless)", "Cursed Warehouse", "Ton Room" },
 					Tooltip = "Choose which raid arena to run (Ton Room requires Lv.40+).",
-					Callback = function(v) S.farm.raidArena = v end,
 				})
 
 				gbRaidCfg:AddDropdown("FarmRaidGrade", {
 					Text    = "Raid Grade",
-					Default = S.farm.raidGrade,
+					Default = ctx.settings.controlValue("FarmRaidGrade"),
 					Values  = {
 						"Auto Match My Power",
 						"Grade 4",
@@ -801,7 +695,6 @@ return function(ctx)
 						"Special Grade",
 					},
 					Tooltip = "Auto Match picks a safe difficulty for your stats.",
-					Callback = function(v) S.farm.raidGrade = v end,
 				})
 
 				ui.lblRaidStatus = gbRaidLive:AddLabel("Status: Outside raid", true)
@@ -829,6 +722,7 @@ return function(ctx)
 					Tooltip = "Clock in, answer calls, board pickup car, and finish phone jobs.",
 					Callback = function(v)
 						S.farm.autoPhoneJobs = v
+						farmSwitched()
 						if not v then syncFarmStopCleanup() end
 					end,
 				})
@@ -841,6 +735,7 @@ return function(ctx)
 					Tooltip = "Takes the best paid side quests, then bounties and clan work. Fastest XP.",
 					Callback = function(v)
 						S.farm.autoClanQuests = v
+						farmSwitched()
 						if not v then syncFarmStopCleanup() end
 					end,
 				})
@@ -849,16 +744,14 @@ return function(ctx)
 
 				ctx.Toggles.FarmAutoFood = gbJobsCfg:AddToggle("FarmAutoFood", {
 					Text    = "Auto Buy Food",
-					Default = false,
+					Default = ctx.settings.controlValue("FarmAutoFood"),
 					Tooltip = "Buys rice balls (50 yen each) when you're hungry and have nothing left to eat. Food you carry is eaten either way.",
-					Callback = function(v) S.farm.autoFood = v end,
 				})
 
 				gbJobsCfg:AddToggle("FarmJobWaitEnemies", {
 					Text    = "Clear Nearby While Waiting",
-					Default = false,
+					Default = ctx.settings.controlValue("FarmJobWaitEnemies"),
 					Tooltip = "Fight nearby enemies while clocked in waiting for a call.",
-					Callback = function(v) S.farm.jobWaitEnemies = v end,
 				})
 
 				ui.lblJobStatus = gbJobsLive:AddLabel("No active job", true)
@@ -873,15 +766,18 @@ return function(ctx)
 					Text    = "Reroll Farm",
 					Default = false,
 					Tooltip = "One click. Map side quests to 40, Ton Room raid to 50, side quests to 60. Fills Intelligence first, learns Heavenly Restriction skills and buys a katana. A special reroll comes every 20 Curse levels.",
-					Callback = function(v) S.farm.rerollFarm = v end,
+					Callback = function(v)
+						S.farm.rerollFarm = v
+						if v then ctx.errorLog:reset("RerollFarm") end
+						farmSwitched()
+					end,
 				})
 				ctx.Toggles.FarmReroll = tgReroll
 				tgReroll:AddKeyPicker("RerollKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Reroll Farm" })
 				gbReroll:AddToggle("FarmRerollReincarnate", {
 					Text    = "Auto Reincarnate at 60",
-					Default = false,
+					Default = ctx.settings.controlValue("FarmRerollReincarnate"),
 					Tooltip = "Can't be undone. Uses up every life at Curse 60 with 250,000 yen saved, then starts over at level 1. You lose your level and skill tree, and keep yen and items.",
-					Callback = function(v) S.farm.rerollReincarnate = v end,
 				})
 				ui.lblReroll = gbReroll:AddLabel("Status: Off", true)
 				end)
@@ -904,29 +800,26 @@ return function(ctx)
 
 				local tgStats = gbStatCfg:AddToggle("FarmAutoStats", {
 					Text    = "Auto Spend Stat Points",
-					Default = S.farm.autoStats,
+					Default = ctx.settings.controlValue("FarmAutoStats"),
 					Tooltip = "Visits the nearest Shrine out of combat, kneels, upgrades your chosen stat, and stands back up automatically.",
-					Callback = function(v) S.farm.autoStats = v end,
 				})
 				ctx.Toggles.FarmAutoStats = tgStats
 
 				gbStatCfg:AddDropdown("FarmFocusStat", {
 					Text    = "Focus Stat",
-					Default = S.farm.focusStat,
+					Default = ctx.settings.controlValue("FarmFocusStat"),
 					Values  = { "Strength", "Defense", "Agility", "Intelligence", "Barrier" },
 					Tooltip = "Primary stat to level up first (automatically rolls into backup stats when capped).",
-					Callback = function(v) S.farm.focusStat = v end,
 				})
 
 				gbStatCfg:AddSlider("FarmStatBatch", {
 					Text     = "Visit Shrine At",
-					Default  = S.farm.statBatch,
+					Default  = ctx.settings.controlValue("FarmStatBatch"),
 					Min      = 1,
 					Max      = 15,
 					Rounding = 0,
 					Suffix   = " pts",
 					Tooltip  = "Waits until you have at least this many unspent points before visiting a Shrine.",
-					Callback = function(v) S.farm.statBatch = v end,
 				})
 
 				ui.lblStatPoints = gbShrineUtil:AddLabel("Unspent Points: 0", true)
@@ -962,29 +855,26 @@ return function(ctx)
 
 				local tgFly = gbMove:AddToggle("MoveFly", {
 					Text    = "Fly",
-					Default = S.move.flyEnabled,
+					Default = ctx.settings.controlValue("MoveFly"),
 					Tooltip = "Camera-guided flight (WASD + Space / LeftCtrl) with soft landing.",
-					Callback = function(v) S.move.flyEnabled = v end,
 				})
 				ctx.Toggles.MoveFly = tgFly
 				tgFly:AddKeyPicker("MoveFlyKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Fly" })
 
 				gbMove:AddSlider("MoveFlySpeed", {
 					Text     = "Fly Speed",
-					Default  = S.move.flySpeed,
+					Default  = ctx.settings.controlValue("MoveFlySpeed"),
 					Min      = 20,
 					Max      = movLimits.safeFlyMaxSpeed,
 					Rounding = 0,
 					Suffix   = " st/s",
 					Tooltip  = "Capped within safe in-game flight speed limits.",
-					Callback = function(v) S.move.flySpeed = v end,
 				})
 
 				local tgNoclip = gbMove:AddToggle("MoveNoclip", {
 					Text    = "Noclip",
-					Default = S.move.noclipEnabled,
+					Default = ctx.settings.controlValue("MoveNoclip"),
 					Tooltip = "Walk or fly cleanly through walls, cliffs, and buildings.",
-					Callback = function(v) S.move.noclipEnabled = v end,
 				})
 				ctx.Toggles.MoveNoclip = tgNoclip
 				tgNoclip:AddKeyPicker("MoveNoclipKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Noclip" })
@@ -993,59 +883,46 @@ return function(ctx)
 
 				local tgSpeed = gbMove:AddToggle("MoveSpeedBoost", {
 					Text    = "Speed Boost",
-					Default = S.move.speedEnabled,
+					Default = ctx.settings.controlValue("MoveSpeedBoost"),
 					Tooltip = "Smooth running speed boost while moving on foot.",
-					Callback = function(v) S.move.speedEnabled = v end,
 				})
 				ctx.Toggles.MoveSpeedBoost = tgSpeed
 				tgSpeed:AddKeyPicker("MoveSpeedKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Speed Boost" })
 
 				gbMove:AddSlider("MoveWalkSpeed", {
 					Text     = "Run Speed",
-					Default  = S.move.walkSpeed,
+					Default  = ctx.settings.controlValue("MoveWalkSpeed"),
 					Min      = 24,
 					Max      = movLimits.safeWalkBoostMax,
 					Rounding = 0,
 					Suffix   = " st/s",
 					Tooltip  = "Capped within safe sprint speed limits.",
-					Callback = function(v) S.move.walkSpeed = v end,
 				})
 
-				local initDestList = (Movement and type(Movement.refreshDestinations) == "function")
-					and Movement.refreshDestinations()
-					or { "[Quest] Current Objective" }
-
-				local ddDest = gbTravel:AddDropdown("MoveTravelTarget", {
+				gbTravel:AddDropdown("MoveTravelTarget", {
 					Text       = "Destination",
-					Values     = initDestList,
-					Default    = Movement.getTravelTarget(),
+					Values     = ctx.settings.labels("MoveTravelTarget"),
+					Default    = ctx.settings.controlValue("MoveTravelTarget"),
 					Searchable = true,
 					Tooltip    = "Pick your current quest, Black Market broker, shopkeeper, story NPC, or shrine.",
-					Callback   = function(v)
-						if type(v) == "string" and v ~= "" then
-							Movement.setTravelTarget(v)
-						end
-					end,
 				})
 
 				gbTravel:AddDropdown("MoveTravelMode", {
 					Text     = "Travel Mode",
-					Default  = S.move.travelMode,
+					Default  = ctx.settings.controlValue("MoveTravelMode"),
 					Values   = { "Teleport", "Fly" },
 					Tooltip  = "Teleport jumps straight there. Fly is slower. Farms use this too.",
-					Callback = function(v) S.move.travelMode = v end,
 				})
 				gbTravel:AddLabel("Teleport: the server can notice this. Your account may be punished.", true)
 
 				gbTravel:AddSlider("MoveTravelSpeed", {
 					Text     = "Travel Speed",
-					Default  = Movement.getTravelSpeed(),
+					Default  = ctx.settings.controlValue("MoveTravelSpeed"),
 					Min      = 30,
 					Max      = Movement.getTravelSpeedLimit(),
 					Rounding = 0,
 					Suffix   = " st/s",
 					Tooltip  = "Used for short trips and when Travel Mode is Fly.",
-					Callback = function(v) Movement.setTravelSpeed(v) end,
 				})
 
 				gbTravel:AddButton({
@@ -1072,16 +949,7 @@ return function(ctx)
 					Text    = "Refresh List",
 					Tooltip = "Rescan nearby NPCs, shops, and shrines.",
 					Func    = function()
-						if Movement and type(Movement.refreshDestinations) == "function" then
-							local updated = Movement.refreshDestinations()
-							if ddDest and type(ddDest.SetValues) == "function" then
-								pcall(ddDest.SetValues, ddDest, updated)
-								if ddDest.Value == nil and updated[1] and type(ddDest.SetValue) == "function" then
-									pcall(ddDest.SetValue, ddDest, updated[1])
-								end
-							end
-							notify("Destinations Updated", ("Found %d destinations."):format(#updated), 2.5)
-						end
+						notify("Destinations Updated", ("Found %d destinations."):format(ctx.settings.refreshDestinations()), 2.5)
 					end,
 				})
 
@@ -1108,16 +976,15 @@ return function(ctx)
 
 				local tgQuest = gbQuest:AddToggle("QuestArrowEnabled", {
 					Text    = "Quest Arrow",
-					Default = false,
+					Default = ctx.settings.controlValue("QuestArrowEnabled"),
 					Tooltip = "Points to your active quest or job target.",
-					Callback = function(v) S.quest.enabled = v end,
 				})
 				ctx.Toggles.QuestArrowEnabled = tgQuest
 				tgQuest:AddKeyPicker("QuestArrowKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Quest Arrow" })
 
 				gbQuest:AddDropdown("QuestTrackMode", {
 					Text    = "Track",
-					Default = S.quest.mode,
+					Default = ctx.settings.controlValue("QuestTrackMode"),
 					Values  = {
 						"Active Quest & Mission",
 						"Tracked Quest Only",
@@ -1125,13 +992,9 @@ return function(ctx)
 						"Nearby Quest Givers",
 					},
 					Tooltip = "Pick which objectives the arrow tracks.",
-					Callback = function(v) S.quest.mode = v end,
 				})
 
-				bindGroupedFlags(gbQuest, "QuestDisplay", "Display", S.quest, {
-					{ "Footprint Trail", { "showTrail" } },
-					{ "Goal Beacon",     { "showBeacon" } },
-				}, "Choose which quest markers appear in world.")
+				bindSet(gbQuest, "QuestDisplay", "Display", "Choose which quest markers appear in world.")
 
 				gbQuest:AddDivider("Current Objective")
 				ui.lblQuestTarget = gbQuest:AddLabel("Off", true)
@@ -1145,59 +1008,41 @@ return function(ctx)
 
 				gbLight:AddToggle("WorldFullbright", {
 					Text    = "Bright Map",
-					Default = S.world.fullbright,
+					Default = ctx.settings.controlValue("WorldFullbright"),
 					Tooltip = "Makes dark nights, caves, and indoor rooms easy to see.",
-					Callback = function(v) S.world.fullbright = v end,
 				})
 
 				gbLight:AddToggle("WorldNoFog", {
 					Text    = "Clear Fog & Snow",
-					Default = S.world.noFog,
+					Default = ctx.settings.controlValue("WorldNoFog"),
 					Tooltip = "Removes thick mist, snow haze, and distance fog.",
-					Callback = function(v) S.world.noFog = v end,
 				})
 
 				gbLight:AddToggle("WorldDisablePostFx", {
 					Text    = "Boost FPS (Low Effects)",
-					Default = S.world.disablePostFx,
+					Default = ctx.settings.controlValue("WorldDisablePostFx"),
 					Tooltip = "Turns off heavy shadows, blur, and glare for smoother FPS.",
-					Callback = function(v) S.world.disablePostFx = v end,
 				})
 
 				local tgEsp = gbEsp:AddToggle("EspEnabled", {
 					Text    = "Show ESP",
-					Default = S.esp.enabled,
+					Default = ctx.settings.controlValue("EspEnabled"),
 					Tooltip = "Highlights players, bosses, curses, shops, story NPCs, shrines, and loot.",
-					Callback = function(v) S.esp.enabled = v end,
 				})
 				ctx.Toggles.EspEnabled = tgEsp
 				tgEsp:AddKeyPicker("EspKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Show ESP" })
 
-				bindGroupedFlags(gbEsp, "EspCategories", "Show On Screen", S.esp, {
-					{ "Players",            { "showPlayers" } },
-					{ "Bosses & Sorcerers", { "showBosses" } },
-					{ "Curse Spirits",      { "showCurses" } },
-					{ "Shops & Story NPCs", { "showNpcs" } },
-					{ "Loot & Drops",       { "showLoot" } },
-					{ "Shrines",            { "showShrines" } },
-				}, "Pick which characters, NPCs, and items show up on screen.")
+				bindSet(gbEsp, "EspCategories", "Show On Screen", "Pick which characters, NPCs, and items show up on screen.")
 
-				bindGroupedFlags(gbEsp, "EspDetails", "Details", S.esp, {
-					{ "Corner Box",              { "showBoxes" } },
-					{ "Health & Posture Bars",   { "showBars" } },
-					{ "Weapon, Grade & Clan",    { "showWeapon" } },
-					{ "Counter & Hidden Alerts", { "showAlerts" } },
-					{ "Character Glow",          { "showChams" } },
-				}, "Customize boxes, bars, and player build info.")
+				bindSet(gbEsp, "EspDetails", "Details", "Customize boxes, bars, and player build info.")
 
 				gbEsp:AddSlider("EspMaxDist", {
 					Text     = "Max View Distance",
-					Default  = S.esp.maxDistance,
+					Default  = ctx.settings.controlValue("EspMaxDist"),
 					Min      = 100,
 					Max      = 1500,
 					Rounding = 0,
 					Suffix   = "m",
-					Callback = function(v) S.esp.maxDistance = v end,
 				})
 			end)
 
@@ -1221,48 +1066,32 @@ return function(ctx)
 
 				gbSafe:AddToggle("GuardStaff", {
 					Text    = "Mod Protection",
-					Default = false,
+					Default = ctx.settings.controlValue("GuardStaff"),
 					Tooltip = "Pause or switch servers when a game mod joins.",
-					Callback = function(v)
-						S.guard.staffGuard = v
-						Guards.refreshStaffAction()
-					end,
 				})
 
 				gbSafe:AddDropdown("GuardStaffAction", {
 					Text    = "If Mod Joins",
-					Default = S.guard.staffAction,
+					Default = ctx.settings.controlValue("GuardStaffAction"),
 					Values  = { "Pause", "Notify", "Hop" },
-					Callback = function(v)
-						S.guard.staffAction = v
-						Guards.refreshStaffAction()
-					end,
 				})
 
 				gbSafe:AddToggle("GuardPermaProtect", {
 					Text    = "Protect Perma-Death Slot",
-					Default = false,
+					Default = ctx.settings.controlValue("GuardPermaProtect"),
 					Tooltip = "Sky-evade and server hop on low HP (perma-death slots only).",
-					Callback = function(v)
-						S.guard.permaProtect = v
-						if not v and Movement then
-							Movement.permaEvading = false
-						end
-					end,
 				})
 
 				gbSafe:AddToggle("GuardAntiAfk", {
 					Text    = "Anti-AFK",
-					Default = false,
+					Default = ctx.settings.controlValue("GuardAntiAfk"),
 					Tooltip = "Prevents idle kick.",
-					Callback = function(v) S.guard.antiAfk = v end,
 				})
 
 				gbSafe:AddToggle("UiAutoReexec", {
 					Text    = "Resume After Switch Server",
-					Default = S.ui.autoReexec,
+					Default = ctx.settings.controlValue("UiAutoReexec"),
 					Tooltip = "Your farm carries on in the new server. Raids always do.",
-					Callback = function(v) S.ui.autoReexec = v end,
 				})
 
 				gbSafe:AddButton({
@@ -1280,31 +1109,22 @@ return function(ctx)
 
 				gbPerf:AddToggle("UiHideName", {
 					Text    = "Hide My Name",
-					Default = false,
+					Default = ctx.settings.controlValue("UiHideName"),
 					Tooltip = "Hides your username on the menu.",
-					Callback = function(v) applyHideName(v) end,
 				})
 
 				gbPerf:AddToggle("PerfLowPower", {
 					Text    = "Background Saver (25 FPS)",
-					Default = false,
-					Callback = function(v)
-						S.perf.lowPower = v
-						ctx.applyPerf()
-					end,
+					Default = ctx.settings.controlValue("PerfLowPower"),
 				})
 
 				gbPerf:AddSlider("PerfFpsCap", {
 					Text     = "FPS Limit (0 = Uncapped)",
-					Default  = S.perf.fpsCap,
+					Default  = ctx.settings.controlValue("PerfFpsCap"),
 					Min      = 0,
 					Max      = 240,
 					Rounding = 0,
 					Suffix   = " fps",
-					Callback = function(v)
-						S.perf.fpsCap = v
-						ctx.applyPerf()
-					end,
 				})
 
 				gbPerf:AddButton({
@@ -1330,16 +1150,13 @@ return function(ctx)
 					pcall(function()
 						SaveManager:SetLibrary(Library)
 						SaveManager:IgnoreThemeSettings()
-						SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen" })
 						SaveManager:SetFolder("Fluffy/Calamity")
 						SaveManager:BuildConfigSection(subAppear, "folder-cog")
-						-- Every activity is still off here, so no loop has acted on a default yet
-						SaveManager:LoadAutoloadConfig()
 					end)
 				end
 			end)
 
-			applyHideName(S.ui.hideName)
+			ctx.settings.begin()
 			ctx.resumeActivities()
 			ctx.watchTeleports()
 

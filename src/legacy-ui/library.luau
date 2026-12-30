@@ -10,63 +10,31 @@ return function(ctx)
     local createToggle = hub.createToggle
     local createInfoRow = hub.createInfoRow
     local createValueRow = hub.createValueRow
-    local SettingsStore = require("./settings-file")
 
     -- ============================================================================
     -- UI LIBRARY, THEME MANAGER & SAVE MANAGER
     -- ============================================================================
     local Library, ThemeManager, SaveManager = (function()
-        local HttpService = game:GetService("HttpService")
         local StarterGui = game:GetService("StarterGui")
         local Library = { Toggles = {}, Options = {}, Minimized = false, Scheme = {}, ToggleKeybind = nil }
-        local SAVE_FILE = "KyubiCalamity.json"
-        local BROKEN_FILE = "KyubiCalamity.broken.json"
-        local saved, dirtyAt = {}, nil
-        local fileBroken = false
         local holdSaving = 0
-        local ignoreIds = {}
         local unloaders = {}
         local hubPages = {}
 
-        if type(readfile) == "function" and type(isfile) == "function" then
-            pcall(function()
-                if not isfile(SAVE_FILE) then return end
-                fileBroken = true -- stays so when readfile throws
-                local text = readfile(SAVE_FILE)
-                saved, fileBroken = SettingsStore.decode(text, function(t) return HttpService:JSONDecode(t) end)
-                if fileBroken and type(writefile) == "function" then writefile(BROKEN_FILE, text) end
-            end)
-        end
-        local function markDirty() dirtyAt = os.clock() + 1.5 end
-        local function writeSaved()
-            dirtyAt = nil
-            if type(writefile) == "function" then
-                pcall(function() writefile(SAVE_FILE, HttpService:JSONEncode(saved)) end)
-            end
-        end
         task.spawn(function()
             while hub.Alive do
-                if dirtyAt and os.clock() >= dirtyAt then writeSaved() end
                 task.wait(0.5)
             end
-            if dirtyAt then writeSaved() end
             for _, fn in ipairs(unloaders) do pcall(fn) end
         end)
 
-        local function persistable(id)
-            return not ignoreIds[id] and not SettingsStore.startsActivity(id)
-        end
         local function register(kind, id, obj)
             obj.Id = id
             if kind == "Toggle" then Library.Toggles[id] = obj else Library.Options[id] = obj end
-            Library._all = Library._all or {}
-            Library._all[#Library._all + 1] = obj
         end
+        -- The settings store hears of every change (games/calamity/runtime)
         local function remember(obj, value)
-            if holdSaving == 0 and obj.Id and persistable(obj.Id) then
-                saved[obj.Id] = value
-                markDirty()
-            end
+            if ctx.settings and obj.Id then ctx.settings.fromControl(obj.Id, value, holdSaving > 0) end
         end
         local function fire(obj, opts, value)
             if type(opts.Callback) == "function" then pcall(opts.Callback, value) end
@@ -704,12 +672,13 @@ return function(ctx)
                 StarterGui:SetCore("SendNotification", { Title = tostring(payload.Title or "Calamity"), Text = tostring(payload.Description or ""), Duration = tonumber(payload.Time) or 4 })
             end)
         end
-        -- Sets controls for the script, not for the user: nothing fn changes is written to the settings file.
+        -- Sets controls for the script, not for the user: nothing fn changes is saved.
         function Library:WithoutSaving(fn)
             holdSaving += 1
             pcall(fn)
             holdSaving -= 1
         end
+        function Library:IsHeld() return holdSaving > 0 end
         function Library:OnUnload(fn) unloaders[#unloaders + 1] = fn end
         function Library:Unload() end
         function Library:GetSchemeColor() return nil end
@@ -737,22 +706,7 @@ return function(ctx)
 
         local ThemeManager = setmetatable({}, { __index = function() return function() end end })
         local SaveManager = setmetatable({}, { __index = function(_, k)
-            if k == "SetIgnoreIndexes" then
-                return function(_, list) for _, id in ipairs(list or {}) do ignoreIds[id] = true end end
-            elseif k == "LoadAutoloadConfig" then
-                return function()
-                    Library:WithoutSaving(function()
-                        for _, obj in ipairs(Library._all or {}) do
-                            local v = nil
-                            if persistable(obj.Id) then v = SettingsStore.check(obj, saved[obj.Id]) end
-                            if v ~= nil then pcall(obj.SetValue, obj, v) end
-                        end
-                    end)
-                    if fileBroken then
-                        Library:Notify({ Title = "Kyubi", Description = "Your settings file was damaged, so defaults are in use. A copy was kept as " .. BROKEN_FILE .. ".", Time = 10 })
-                    end
-                end
-            elseif k == "RefreshConfigList" then
+            if k == "RefreshConfigList" then
                 return function() return {} end
             end
             return function() end

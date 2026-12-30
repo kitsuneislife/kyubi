@@ -106,7 +106,7 @@ Places.LIST = {
 		group = "raid",
 		finders = { { kind = "raid", raid = "pit" } },
 		fallback = at(1170, 140, -646),
-		fallbackSource = "farm/raids.luau, the Zen'in Estate",
+		fallbackSource = "old raids.luau, the Zen'in Estate",
 		reach = 7,
 	},
 	{
@@ -115,7 +115,7 @@ Places.LIST = {
 		group = "raid",
 		finders = { { kind = "raid", raid = "ton" } },
 		fallback = at(1170, 140, -646),
-		fallbackSource = "farm/raids.luau, the Zen'in Estate",
+		fallbackSource = "old raids.luau, the Zen'in Estate",
 		reach = 7,
 	},
 	{
@@ -124,7 +124,7 @@ Places.LIST = {
 		group = "raid",
 		finders = { { kind = "raid", raid = "vault" } },
 		fallback = at(-1540, 30, 660),
-		fallbackSource = "farm/raids.luau, Jujutsu High main hall",
+		fallbackSource = "old raids.luau, Jujutsu High main hall",
 		reach = 7,
 	},
 } :: { Place }
