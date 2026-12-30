@@ -747,6 +747,22 @@ test("the status follows the goal from choice to pause", function()
 	assert(table.find(states, "paused"), table.concat(states, ","))
 	clean(s, "status")
 end)
+test("a goal that needs the player says so in the window", function()
+	local s = booted()
+	local ctx = s.ctx()
+	ctx.store:set("FarmGoal", "level")
+	ctx.status:press("start")
+	s.advance(1)
+	local status = ctx.goals.status
+	ctx.goals.status = function(self)
+		local now = table.clone(status(self))
+		now.needs = { kind = "vouch", text = "Ask a sorcerer for a vouch" }
+		return now
+	end
+	local raw = ctx.status:report()
+	ctx.goals.status = nil
+	assert(raw.headline == "Ask a sorcerer for a vouch" or raw.steps[1].text == "Ask a sorcerer for a vouch", tostring(raw.headline))
+end)
 test("why a run ended is told for that goal only", function()
 	local s = booted()
 	local ctx = s.ctx()

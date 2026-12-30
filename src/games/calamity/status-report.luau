@@ -22,7 +22,7 @@ export type Input = {
 	plan: { string }, -- activity ids, first first
 	hold: string?, -- why nothing may act now: a pause, death
 	manual: string?, -- what the player does by hand
-	needs: string?, -- what only the player can solve, while nothing else can run
+	needs: string?, -- what only the player can solve: the headline when nothing else runs, else the first step
 	progress: Progress?,
 	session: { Line }?,
 	steps: { Step }?, -- worth doing now
@@ -74,7 +74,7 @@ local function build(input: Input): Raw
 	local id = input.activity
 	local working = id ~= nil and (input.state == "running" or input.state == "finishing")
 	if not working and input.needs then
-		return { state = "attention", headline = input.needs, why = input.note, action = PAUSE }
+		return { state = "attention", headline = input.needs, why = if input.note ~= "" then input.note else input.text, action = PAUSE }
 	elseif not id or not working then
 		return { state = "waiting", headline = input.text, why = input.note }
 	end
@@ -100,6 +100,9 @@ end
 function StatusReport.build(input: Input): Raw
 	local raw = build(input)
 	raw.progress, raw.session, raw.steps, raw.held = input.progress, input.session, input.steps, input.held
+	if input.running and input.needs and raw.state ~= "attention" then
+		raw.steps = table.move(input.steps or {}, 1, #(input.steps or {}), 2, { { text = input.needs } })
+	end
 	return raw
 end
 

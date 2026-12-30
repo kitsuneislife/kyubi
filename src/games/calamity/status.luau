@@ -72,7 +72,8 @@ return function(ctx)
 		local held = reroll and reroll.held or {}
 		local order = plan(reroll)
 		-- an empty order goes nowhere until the player changes it; between two lives Reroll's is empty too
-		local needs = reroll and reroll.needs or (running and goal == "custom" and #order == 0 and status.text) or nil
+		local needs = reroll and reroll.needs or (running and goal == "custom" and #order == 0 and status.text)
+			or (status.needs and status.needs.text) or nil
 		local mover = ctx.arbiter:holderOf("move")
 		return {
 			goal = goal ~= "off" and (goals[goal] or goal) or nil,

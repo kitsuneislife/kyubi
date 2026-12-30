@@ -59,6 +59,19 @@ test("the player is called only when nothing else can run", function()
 	eq(Report.build(input({ needs = "Curse 60", running = false })).state, "ready")
 end)
 
+test("what only the player can solve is a step while something else runs", function()
+	local given = input({ needs = "Needs a vouch", steps = { { text = "3 stat points to spend" } } })
+	local steps = Report.build(given).steps
+	eq(steps[1].text, "Needs a vouch")
+	eq(steps[2].text, "3 stat points to spend")
+	eq(#given.steps, 1, "the input is left alone")
+	given.state, given.text = "waiting", "Waiting: Jogo is back in 2:00"
+	local raw = Report.build(given)
+	eq(raw.state, "attention")
+	eq(raw.why, "Waiting: Jogo is back in 2:00")
+	eq(#raw.steps, 1, "said twice")
+end)
+
 test("progress, counts, steps and held settings reach the panel, and a change in them is told", function()
 	local given, told = input({ session = { { label = "Jobs done", text = "1" } } }), 0
 	local reporter = Report.new(function()
