@@ -252,6 +252,37 @@ test("old skill slots become picks, then moves by name", function()
 	eq(open({ FarmSkills = {} }):get("FarmMoves"), "auto")
 end)
 
+test("an old file switches on nothing that moves, spends or cannot be undone", function()
+	local ids = { "FarmRerollReincarnate", "FarmAutoAssess", "FarmAutoStats", "FarmAutoFood", "MoveFly", "MoveNoclip", "MoveSpeedBoost", "ParryEnabled", "InstaKillEnabled" }
+	local old: any = { FarmReroll = true, WorldNoFog = true, FarmAutoCore = false }
+	for _, id in ids do
+		old[id] = true
+	end
+	local store = open(old)
+	for _, id in ids do
+		eq(store:get(id), false, id)
+	end
+	eq(store:get("FarmGoal"), "reroll", "remembered, not started")
+	eq(store:get("WorldNoFog"), true, "harmless choices stay")
+	eq(store:get("FarmAutoCore"), false)
+end)
+
+test("several old switches keep the player's own order", function()
+	local store = open({ FarmAutoBoss = true, FarmAutoRaid = true, FarmPriority1 = "Phone Jobs", FarmPriority2 = "Raids", FarmPriority3 = "Boss Farm", FarmPriority4 = "Side Quests" })
+	eq(store:get("FarmGoal"), "custom")
+	eq(table.concat(store:get("FarmQueue"), ",", 1, 4), "jobs,raid,boss,quests")
+	eq(keys(store:get("FarmQueueOn")), "boss,raid", "only what was on")
+	-- a switch that was not in the list comes after it
+	store = open({ FarmAutoBoss = true, FarmAutoRaid = true, FarmPriority3 = "None", FarmPriority1 = "Raids", FarmPriority4 = "None" })
+	eq(table.concat(store:get("FarmQueue"), ",", 1, 4), "raid,jobs,nearby,boss")
+end)
+
+test("a saved boss is found under the journal's name", function()
+	local store, report = open({ FarmBossTargets = { "Toji", "Yuta Okkotsu", "CHOSO", "Someone New" } })
+	eq(#report.adjusted, 0)
+	eq(keys(store:get("FarmBossTargets")), "Someone New,choso,toji,yuta")
+end)
+
 test("the migration leaves its input alone and survives odd files", function()
 	local old = { FarmAutoBoss = true, ParryTargets = { "Players" }, FarmPriority1 = "Raids" }
 	Settings.migrations[0](old)
