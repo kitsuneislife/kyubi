@@ -53,7 +53,7 @@ return function(ctx)
 				end
 			end
 		end
-		if anyRemnant and S.farm.autoSeal ~= false and (now - c.sealAt) >= 2.5 then
+		if anyRemnant and (now - c.sealAt) >= 2.5 then
 			c.sealAt = now
 			c.sealList = {}
 			for _, d in ipairs(Workspace:GetDescendants()) do

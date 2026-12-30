@@ -240,7 +240,7 @@ return function(ctx)
 				return opt
 			end
 
-			-- Multi-select helper binding directly to a boolean key map (e.g. S.farm.activities / S.farm.skills)
+			-- Multi-select helper binding directly to a boolean key map (e.g. S.farm.skills)
 			local function bindBooleanMap(box, id, text, targetMap, orderedValues, tooltip)
 				local defaults = {}
 				for _, label in ipairs(orderedValues) do
