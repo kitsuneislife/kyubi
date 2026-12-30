@@ -300,6 +300,18 @@ return function(ctx)
 			end
 		end
 
+		-- For the window: what only the player can solve, how far this life is, and the settings it decides itself
+		function Reroll.report()
+			if not isOn() or not plan then return nil end
+			local why, held = "Reroll sets this while it runs", {}
+			if plan ~= "done" and plan ~= "end" then
+				held.FarmAutoStats, held.FarmAutoFood, held.FarmFocusStat = why, why, why
+				if plan == "boss" then held.FarmBossTargets = why end
+				if plan == "raid" or plan == "pit" then held.FarmRaidArena, held.FarmRaidRuns = why, why end
+			end
+			return { needs = plan == "done" and Reroll.status or nil, held = held, order = (RerollPlan.runs(plan)) }
+		end
+
 		-- For the queue: what to run now, nothing until the character is there
 		function Reroll.plan()
 			if not plan and isOn() then step() end
