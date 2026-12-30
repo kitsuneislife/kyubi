@@ -1037,6 +1037,39 @@ add({
 		label = "No animations",
 		desc = "Colours change at once.",
 	},
+	{
+		id = "LogRecord",
+		type = "choice",
+		default = "normal",
+		label = "What to record",
+		desc = "Stays on this computer. Helps to find out why something went wrong.",
+		options = {
+			option(Schema.OFF, "Off"),
+			option("errors", "Problems only"),
+			option("normal", "Normal", nil, "Every decision in memory, the main ones on disk."),
+			option("everything", "Everything", nil, "Every decision on disk too."),
+		},
+	},
+	{
+		id = "LogShow",
+		type = "choice",
+		default = "all",
+		label = "Lines to show",
+		desc = "Which lines you see here. The export has all of them.",
+		options = {
+			option("all", "All lines"),
+			option("problems", "Problems"),
+			option("goal", "Goal"),
+			option("combat", "Combat"),
+			option("move", "Movement"),
+			option("job", "Jobs"),
+			option("raid", "Raids"),
+			option("grade", "Grade"),
+			option("settings", "Settings"),
+			option("ui", "Messages"),
+			option("script", "Script"),
+		},
+	},
 })
 
 local schema = Schema.new(entries)

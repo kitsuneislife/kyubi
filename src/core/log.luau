@@ -1,37 +1,86 @@
--- The hub's print and warn. Silent unless HUB_OUTPUT is true.
+-- The hub's print and warn, and the debug log behind them: hub.recorder (the last lines, in memory),
+-- hub.logFiles (this session's folder) and hub.saveLog. Files stay on this computer (PRV-4).
+local LogFiles = require("./log-files")
+local Recorder = require("./recorder")
+local Redact = require("./redact")
+
+-- The console is OFF, so there is nothing for another script to read. Set it to true here (only here, no
+-- getgenv switch) while debugging.
+local HUB_OUTPUT = false
+local SNAPSHOT_SECONDS = 300 -- how far back a snapshot goes
+-- Files of older versions. They could hold names, so they go.
+local OLD_FILES = { "KyubiHub_log.txt", "KyubiCalamity_events.log" }
+
 return function(hub)
-    -- Output is OFF: nothing the hub prints reaches the console or a file, so there is nothing for another script to read.
-    -- Set HUB_OUTPUT = true here (only here, no getgenv switch) while debugging: console plus KyubiHub_log.txt (last 400 lines).
-    local HUB_OUTPUT = false
-    local rawPrint = print
-    local warn = HUB_OUTPUT and warn or function() end -- same switch as print: nothing from the hub reaches the console unless HUB_OUTPUT is true
-    local LOG_FILE = "KyubiHub_log.txt"
-    local logBuf = {}
-    if isfile and readfile and isfile(LOG_FILE) then
-        if HUB_OUTPUT then
-            local okR, old = pcall(readfile, LOG_FILE)
-            if okR and type(old) == "string" then
-                for line in old:gmatch("[^\n]+") do logBuf[#logBuf + 1] = line end
-                while #logBuf > 300 do table.remove(logBuf, 1) end
-            end
-        elseif delfile then
-            pcall(delfile, LOG_FILE)
-        elseif writefile then
-            pcall(writefile, LOG_FILE, "")
+    local Players = game:GetService("Players")
+    local rawPrint, rawWarn = print, warn
+    local started = os.clock()
+    local function clock() return os.clock() - started end
+    local function available(fn) return type(fn) == "function" and fn or nil end
+
+    local redact = Redact.new()
+    local seen = setmetatable({}, { __mode = "k" })
+    local function learn(player)
+        if player and not seen[player] then
+            seen[player] = true
+            redact:learn({ name = player.Name, displayName = player.DisplayName, userId = player.UserId })
         end
     end
-    local function print(...)
-        if not HUB_OUTPUT then return end
+    local function clean(text)
+        learn(Players.LocalPlayer)
+        for _, player in ipairs(Players:GetPlayers()) do learn(player) end
+        return redact:clean(text)
+    end
+
+    local recorder = Recorder.new({ clock = clock, epoch = os.time(), clean = clean })
+    local files = LogFiles.new({
+        fs = {
+            write = available(writefile),
+            append = available(appendfile),
+            list = available(listfiles),
+            delete = available(delfile),
+            deleteFolder = available(delfolder),
+            makeFolder = available(makefolder),
+            isFolder = available(isfolder),
+            isFile = available(isfile),
+        },
+        clock = clock,
+        stamp = os.date("!%Y-%m-%d_%H-%M-%S"),
+    })
+
+    if available(isfile) and available(delfile) then
+        for _, path in ipairs(OLD_FILES) do
+            pcall(function() if isfile(path) then delfile(path) end end) -- file functions may fail
+        end
+    end
+
+    local function join(...)
         local parts = {}
         for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
-        local text = table.concat(parts, " ")
-        rawPrint(text)
-        logBuf[#logBuf + 1] = os.date("%X") .. " " .. text
-        while #logBuf > 400 do table.remove(logBuf, 1) end
-        if writefile then pcall(writefile, LOG_FILE, table.concat(logBuf, "\n")) end
+        return table.concat(parts, " ")
     end
-    print("---- KyubiHub started | place " .. tostring(game.PlaceId) .. " | job " .. tostring(game.JobId))
+    function hub.print(...)
+        if HUB_OUTPUT then rawPrint(...) end
+        recorder:log("info", "script", join(...))
+    end
+    function hub.warn(...)
+        if HUB_OUTPUT then rawWarn(...) end
+        recorder:log("warn", "script", join(...))
+    end
 
-    hub.warn = warn
-    hub.print = print
+    hub.recorder = recorder
+    hub.logFiles = files
+    hub.cleanText = clean
+    hub.logClock = clock
+    -- Writes what waits for the disk. Called about once a second; `now` skips the wait, for the end of a session.
+    function hub.saveLog(now)
+        files:add(recorder:drain())
+        local kind, why = recorder:takeFlag()
+        if kind and files:canSnapshot(kind) then
+            local lines = recorder:lines({ since = clock() - SNAPSHOT_SECONDS })
+            files:snapshot(kind, ("Snapshot (%s): %s\nThe last %d minutes, UTC\n\n%s\n"):format(
+                kind, why, SNAPSHOT_SECONDS / 60, table.concat(lines, "\n")))
+        end
+        files:flush(now)
+    end
 end

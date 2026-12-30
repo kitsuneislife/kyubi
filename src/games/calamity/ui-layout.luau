@@ -173,6 +173,12 @@ return table.freeze({
 			left = { { "This menu", "UiHideKey", "UiPauseKey", "UiScale", "UiReduceMotion", "UiHideName" } },
 			right = { { "Performance", "PerfLowPower", "PerfFpsCap" } },
 		},
+		{
+			group = "Settings",
+			name = "Debug",
+			left = { { "Live log", "LogShow", "LogLines" } },
+			right = { { "Recorder", "LogRecord", "LogState" }, { "Share", "LogExport", "LogClear" } },
+		},
 
 		{
 			name = "Info",
@@ -252,6 +258,23 @@ return table.freeze({
 			desc = "Leaves this server and joins another public one.",
 			button = "Switch",
 			confirm = "Leave this server?",
+		},
+		{ type = "info", id = "LogLines", label = "Newest lines" },
+		{ type = "info", id = "LogState", label = "Now" },
+		{
+			type = "action",
+			id = "LogExport",
+			label = "Export the log",
+			desc = "Saves one text file and copies it. Names and ids are removed, and nothing is sent.",
+			button = "Export",
+		},
+		{
+			type = "action",
+			id = "LogClear",
+			label = "Clear the log",
+			desc = "Empties the memory and deletes every saved log and export.",
+			button = "Clear",
+			confirm = "Delete every debug log?",
 		},
 	},
 

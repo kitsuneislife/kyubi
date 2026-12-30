@@ -224,6 +224,11 @@ function Machine._goto(self: Machine, name: string, reason: string?, snapshot: a
 	self:_setState(name)
 	self._reason = why
 	local terminal = target.terminal
+	if terminal == "setAside" then
+		self._arbiter:tell(self._def.name, "aside", old, why)
+	else
+		self._arbiter:tell(self._def.name, "state", name, why)
+	end
 	if terminal then
 		self._phase = terminal
 		self._wait = if terminal == "setAside" then SET_ASIDE_SECONDS else 0
@@ -268,6 +273,7 @@ function Machine._fail(self: Machine, why: string, snapshot: any): Status
 	self._derive = true
 	self._phase = "retrying"
 	self._wait = wait
+	self._arbiter:tell(self._def.name, "retry", old, why)
 	self._reason = why
 	self:_report("Waiting: trying again after a problem", why, wait)
 	local ok, err = self:_leave(old, wasEntered, why, true)
@@ -383,6 +389,7 @@ function Machine._checkProgress(self: Machine, state: State, snapshot: any, dt: 
 	local nextStep = STALL_STEPS[self._stallLevel + 1]
 	if nextStep and self._stalled >= nextStep then
 		self._stallLevel += 1
+		self._arbiter:tell(self._def.name, "stall", self._state, self._stallLevel)
 		if state.onStall then
 			state.onStall(self._ctx, snapshot, self._stallLevel)
 		end
@@ -401,6 +408,7 @@ function Machine.start(self: Machine)
 	self._failures = 0
 	self._phase = "running"
 	self:_report("Starting", nil, nil)
+	self._arbiter:tell(self._def.name, "start", nil, nil)
 end
 
 -- Stops now, through `exit`, and holds nothing. Safe to call any number of times.
@@ -413,6 +421,7 @@ function Machine.stop(self: Machine, why: string?)
 	self._phase = "off"
 	self:_setState(self._def.initial)
 	self:_report("Off", why, nil)
+	self._arbiter:tell(self._def.name, "stop", why or "turned off", nil)
 	local ok, err = self:_leave(old, wasEntered, why or "turned off", true)
 	if not ok then
 		error(err, 0)

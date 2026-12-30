@@ -29,7 +29,13 @@ local function setup(change)
 		gate = function()
 			return world.open, "you are dead"
 		end,
+		onEvent = function(owner, kind, a, b)
+			if owner == "Boss farm" and kind ~= "take" and kind ~= "release" then
+				table.insert(world.told, table.concat({ kind, tostring(a), tostring(b) }, " | "))
+			end
+		end,
 	})
+	world.told = {}
 	local function note(text)
 		return function(_, extra)
 			table.insert(world.log, if type(extra) == "string" then text .. ":" .. extra else text)
@@ -757,6 +763,27 @@ test("a frame without a real length does not break the clock", function()
 		eq(machine:step(world.snap, dt).phase, "running", dt)
 	end
 	eq(world.run(60).phase, "retrying")
+end)
+
+test("states, retries and giving up are told with their reason", function()
+	local world, machine = setup()
+	machine:start()
+	world.run(1)
+	world.snap.distance = 5
+	world.run(1)
+	world.snap.broken = true
+	world.run(60)
+	eq(
+		table.concat(world.told, "\n"),
+		table.concat({
+			"start | nil | nil",
+			"state | Fight | arrived",
+			"retry | Fight | the boss vanished",
+			"retry | Travel | the boss vanished",
+			"retry | Travel | the boss vanished",
+			"aside | Travel | the boss vanished",
+		}, "\n")
+	)
 end)
 
 print(string.format("state-machine_spec: %d passed, %d failed", passed, failed))

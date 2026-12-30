@@ -78,11 +78,16 @@ return {
                 require("./reroll"),
                 require("./live-options"),
                 require("./status"),
+                require("./debug-log"),
                 require("./window"),
             }) do
                 load(ctx)
             end
         end)
-        if not okBlock then hub.print("[KyubiCalamity] block failed: " .. tostring(errBlock)) end
+        if not okBlock then
+            hub.print("[KyubiCalamity] block failed: " .. tostring(errBlock))
+            hub.recorder:log("error", "script", "The script did not load: %s", tostring(errBlock))
+            hub.saveLog(true) -- the job that saves may not exist
+        end
     end,
 }

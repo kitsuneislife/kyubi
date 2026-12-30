@@ -401,6 +401,75 @@ do
 	end)
 end
 
+-- Debug log ----------------------------------------------------------------------------------------------------
+local function logFiles(s)
+	local found = {}
+	for path, text in s.store.files do
+		if string.find(path, "^KyubiLogs/") then
+			found[path] = text
+		end
+	end
+	return found
+end
+test("debug log: one folder per session, without names, ids or the server", function()
+	local store = Scenario.newStore()
+	store.files["KyubiCalamity_events.log"] = "old"
+	local s = booted({ store = store })
+	local server = "0f8fad5b-d9cb-469f-a165-70867728950e"
+	local other = s.tree.make("Player", { Name = "SomeoneElse", DisplayName = "Some One", UserId = 7654321 })
+	s.tree.set(other, "Parent", s.world.services.Players)
+	local ctx = s.ctx()
+	ctx.logEvent("Error", "SomeoneElse (Some One, 7654321) hit HarnessPlayer in " .. server)
+	s.option("FarmGoal", "job")
+	ctx.goals:start()
+	s.advance(8)
+	local pressed = ctx.window.ctx
+	pressed:press("LogExport")
+	s.advance(1)
+	local all, count = "", 0
+	for path, text in logFiles(s) do
+		assert(string.find(path, "^KyubiLogs/%d%d%d%d%-%d%d%-%d%d_%d%d%-%d%d%-%d%d/%a+%-1%.txt$"), path)
+		all ..= text
+		count += 1
+	end
+	assert(count == 3, "log, error and export expected, got " .. count)
+	for _, private in { "SomeoneElse", "Some One", "7654321", "HarnessPlayer", "Harness Player", "harness-job", server } do
+		assert(not string.find(all, private, 1, true), private .. " is in the files")
+	end
+	assert(not string.find(all, "EspDetails", 1, true), "a default is listed as changed")
+	assert(string.find(all, "FarmGoal = job", 1, true) and string.find(all, "== Timeline, UTC", 1, true), "parts missing")
+	assert(store.files["KyubiCalamity_events.log"] == nil, "the old event log stayed")
+	clean(s, "debug log")
+	onlyRoblox(s)
+end)
+test("debug log: the page shows lines, off records nothing, clear deletes the files", function()
+	local s = booted()
+	local ctx = s.ctx()
+	s.advance(8)
+	assert(next(logFiles(s)), "nothing was saved")
+	ctx.window:go("Debug")
+	s.advance(1)
+	assert(string.find(ctx.window.ctx.infos.LogLines, "kyubi", 1, true), "no live lines")
+	s.option("LogRecord", "off")
+	ctx.debugPage.actions.LogClear()
+	s.toggle("WorldFullbright", true)
+	s.advance(10)
+	assert(next(logFiles(s)) == nil, "files stayed or came back")
+	assert(ctx.hub.recorder:size() == 0, "still recording")
+	clean(s, "debug page")
+end)
+test("debug log: a disk that always fails is told on the page and stops nothing", function()
+	local store = Scenario.newStore()
+	store.genv.makefolder = function()
+		error("no permission")
+	end
+	local s = booted({ store = store })
+	s.advance(30)
+	s.ctx().debugPage.actions.LogExport()
+	assert(string.find(s.ctx().debugPage.infos.LogState(), "stays in memory", 1, true), "not told")
+	clean(s, "broken disk")
+end)
+
 -- Teleports that fail -------------------------------------------------------------------------------------
 local function teleportFails(s)
 	s.tree.fire(s.world.services.TeleportService, "TeleportInitFailed", s.world.player, Scenario.Enum.TeleportResult.GameFull, "The server is full", 1, nil)

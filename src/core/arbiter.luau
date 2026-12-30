@@ -66,10 +66,12 @@ export type Options = {
 	gate: () -> (boolean, string?),
 	-- An onLost that failed or yielded; or owner "Gate", once until the gate works again.
 	onError: ((owner: string, err: any) -> ())?,
+	-- Hears each decision once, for the debug log: see `tell`. It must not call the arbiter.
+	onEvent: ((owner: string, kind: string, a: any, b: any) -> ())?,
 }
 
 type Event = { lease: Lease, lost: Lost }
-type Waiting = { waiter: Waiter, expiresAt: number }
+type Waiting = { waiter: Waiter, blocker: string, expiresAt: number }
 -- Why an activity is paused: `winner` took these needed resources; nil means the gate.
 type Block = { winner: Lease, resources: { [string]: boolean }? }
 
@@ -148,9 +150,21 @@ function Arbiter.new(options: Options): Arbiter
 	return setmetatable(data, Arbiter)
 end
 
+-- Passes a decision to onEvent: take (reason), release, wait (reason of the blocker), lose and
+-- yield (cause, reason of the winner). State machines add theirs: start, stop (why), state, aside
+-- and retry (state, why), stall (state, step).
+function Arbiter.tell(self: Arbiter, owner: string, kind: string, a: any, b: any)
+	local onEvent = self._options.onEvent
+	if onEvent then
+		pcall(onEvent, owner, kind, a, b) -- a broken log must not stop the work
+	end
+end
+
 -- Runs after the books are consistent, so an onLost may call the arbiter.
 function Arbiter._notify(self: Arbiter, events: { Event })
 	for _, event in events do
+		local lost = event.lost
+		self:tell(event.lease.owner, if lost.kept then "yield" else "lose", lost.cause, if lost.winner then lost.winner.reason else "its time ran out")
 		local onLost = event.lease.onLost
 		if onLost then
 			-- One owner's broken callback must not stop the others from letting go.
@@ -286,14 +300,20 @@ function Arbiter._refuse(self: Arbiter, claim: Claim, blocker: Lease, resource: 
 		end
 		self._blocks[claim.owner] = { winner = blocker, resources = resources }
 	end
+	local now, before = self._options.clock(), self._waiting[claim.owner]
+	-- asked every frame: told once per blocker
+	if not before or before.blocker ~= blocker.owner or now >= before.expiresAt then
+		self:tell(claim.owner, "wait", blocker.reason, nil)
+	end
 	self._waiting[claim.owner] = {
+		blocker = blocker.owner,
 		waiter = {
 			owner = claim.owner,
 			rung = claim.rung,
 			reason = claim.reason,
 			blockedBy = blocker.reason,
 		},
-		expiresAt = self._options.clock() + (claim.ttl or DEFAULT_TTL),
+		expiresAt = now + (claim.ttl or DEFAULT_TTL),
 	}
 	return describe(blocker, resource)
 end
@@ -420,6 +440,9 @@ function Arbiter.claim(self: Arbiter, claim: Claim): (Lease?, Holder?)
 	end
 	self._waiting[claim.owner] = nil
 
+	if not current then
+		self:tell(claim.owner, "take", claim.reason, nil)
+	end
 	self:_notify(events)
 	if self._leases[claim.owner] ~= lease then
 		-- a loser took it back, or this owner let go, while it was being told
@@ -434,6 +457,7 @@ function Arbiter.release(self: Arbiter, owner: string)
 	local lease = self._leases[owner]
 	if lease then
 		self:_drop(lease, self._options.clock())
+		self:tell(owner, "release", nil, nil)
 	end
 	self._waiting[owner] = nil
 end
