@@ -108,6 +108,23 @@ test("a retreat is not time without damage", function()
 	clean(s)
 end)
 
+test("keeps its place by a walking enemy and looks straight at it", function()
+	for _, style in { "Stay Below", "Stay Behind", "Hover Above" } do
+		local s, foe = raid()
+		s.ctx().S.farm.style = style
+		s.advance(3)
+		watch(s, 4, function()
+			s.tree.set(foe.root, "CFrame", Scenario.CFrame.new(foe.root.Position + Vector3.new(-1, 0, 0)))
+			s.advance(0.05)
+			local away = foe.root.Position - s.position()
+			assert(math.abs(away.Magnitude - 5) < 0.2, style .. ": stands at " .. away.Magnitude)
+			assert(s.world.root.CFrame.LookVector:Dot(away.Unit) > 0.99, style .. ": looks elsewhere")
+		end)
+		assert(punches(s) > 10, style .. ": did not fight")
+		clean(s)
+	end
+end)
+
 test("stays out of a danger zone until it ends", function()
 	local s, foe = raid()
 	s.advance(2)
