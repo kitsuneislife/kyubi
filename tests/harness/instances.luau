@@ -21,6 +21,7 @@ Instances.CLASSES = CLASSES
 
 function Instances.new(scheduler)
 	local tree = {
+		screen = Vector2.new(1920, 1080),
 		onWrite = nil, -- function(inst, key, old, new): the bundle wrote a property or attribute
 	}
 	local data = {} -- [instance] = record; strong on purpose, so leaks stay visible
@@ -815,7 +816,7 @@ function Instances.new(scheduler)
 		local p = data[inst].parent
 		local size = if data[inst].members.is.GuiObject then getProp(inst, "Size") else nil
 		if not size then
-			return Vector2.new(1920, 1080)
+			return tree.screen
 		end
 		local base = if p and data[p].members.is.GuiBase2d then absoluteSize(p) else Vector2.zero
 		return Vector2.new(base.X * size.X.Scale + size.X.Offset, base.Y * size.Y.Scale + size.Y.Offset)
@@ -844,6 +845,7 @@ function Instances.new(scheduler)
 			IgnoreGuiInset = false,
 			DisplayOrder = 0,
 			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+			ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		},
 	}
 	CLASSES.GuiObject = {
@@ -860,6 +862,7 @@ function Instances.new(scheduler)
 			LayoutOrder = 0,
 			Position = UDim2.new(0, 0, 0, 0),
 			Rotation = 0,
+			Selectable = false,
 			Size = UDim2.new(0, 0, 0, 0),
 			Visible = true,
 			ZIndex = 1,
@@ -874,6 +877,8 @@ function Instances.new(scheduler)
 			CanvasSize = UDim2.new(0, 0, 2, 0),
 			AutomaticCanvasSize = Enum.AutomaticSize.None,
 			ScrollBarThickness = 12,
+			ScrollingDirection = Enum.ScrollingDirection.XY,
+			ScrollingEnabled = true,
 			ScrollBarImageColor3 = Color3.new(1, 1, 1),
 		},
 	}
@@ -955,6 +960,7 @@ function Instances.new(scheduler)
 			FillDirection = Enum.FillDirection.Vertical,
 			HorizontalAlignment = Enum.HorizontalAlignment.Left,
 			VerticalAlignment = Enum.VerticalAlignment.Top,
+			Wraps = false,
 			AbsoluteContentSize = function(_inst)
 				return Vector2.zero
 			end,

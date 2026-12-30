@@ -35,7 +35,7 @@ function World.newStore()
 	return { genv = {}, globals = {}, shared = {}, files = {}, folders = {}, queued = {} }
 end
 
-local function defineServices(world, tree, sched)
+local function defineServices(world, tree, sched, opts)
 	local C = Instances.CLASSES
 	local record = world.record
 	C.DataModel = {
@@ -163,8 +163,9 @@ local function defineServices(world, tree, sched)
 		props = {
 			MouseBehavior = Enum.MouseBehavior.Default,
 			MouseIconEnabled = true,
-			TouchEnabled = false,
-			KeyboardEnabled = true,
+			TouchEnabled = opts.touch == true,
+			MouseEnabled = not opts.touch,
+			KeyboardEnabled = not opts.touch,
 			GamepadEnabled = false,
 		},
 		signals = { "InputBegan", "InputEnded", "InputChanged", "WindowFocusReleased", "WindowFocused" },
@@ -180,6 +181,22 @@ local function defineServices(world, tree, sched)
 			end,
 			GetMouseLocation = function(_self)
 				return Vector2.new(960, 540)
+			end,
+		},
+	}
+	C.GuiService = { base = "Instance", props = { SelectedObject = { optional = "Instance" } } }
+	-- A tween is over as soon as it plays.
+	C.TweenService = {
+		base = "Instance",
+		methods = {
+			Create = function(_self, inst, _info, goal)
+				return {
+					Play = function(_tween)
+						for name, value in goal do
+							inst[name] = value
+						end
+					end,
+				}
 			end,
 		},
 	}
@@ -314,7 +331,7 @@ end
 
 -- opts: seed; store (World.newStore, reused to re-execute); without = { "Titan.Raids", ... } paths below
 -- ReplicatedStorage or "Workspace.x" to leave out; broken = { ["Titan.Raids"] = true } modules that
--- throw; remotes = "refuse" | "silent" | "error" for every remote; frame = seconds per frame.
+-- throw; screen = Vector2 and touch = true for a phone; remotes = "refuse" | "silent" | "error" for every remote; frame = seconds per frame.
 function World.new(opts)
 	opts = opts or {}
 	local store = opts.store or World.newStore()
@@ -419,7 +436,8 @@ function World.new(opts)
 		end
 	end
 
-	defineServices(world, tree, sched)
+	tree.screen = opts.screen or tree.screen
+	defineServices(world, tree, sched, opts)
 
 	-- The place ------------------------------------------------------------------
 	local make = tree.make
@@ -440,7 +458,7 @@ function World.new(opts)
 	world.game = game
 	for _, name in
 		{
-			"Workspace", "ReplicatedStorage", "Players", "UserInputService", "RunService", "CollectionService", "HttpService",
+			"Workspace", "ReplicatedStorage", "Players", "UserInputService", "GuiService", "TweenService", "RunService", "CollectionService", "HttpService",
 			"StarterGui", "VirtualUser", "VirtualInputManager", "TeleportService", "Stats", "MarketplaceService", "CoreGui",
 			"Lighting", "PathfindingService", "ProximityPromptService",
 		}
@@ -677,6 +695,7 @@ function World.new(opts)
 		UDim2 = Types.UDim2,
 		Enum = Types.Enum,
 		Font = Types.Font,
+		TweenInfo = Types.TweenInfo,
 		RaycastParams = Types.RaycastParams,
 		OverlapParams = Types.OverlapParams,
 		type = Types.type,
