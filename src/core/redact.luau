@@ -17,6 +17,7 @@ Redact.__index = Redact
 export type Redact = typeof(setmetatable({} :: RedactData, Redact))
 
 local MIN_NAME = 3 -- the shortest name Roblox accepts
+local MIN_ID = 1000 -- below this an id cannot be told from a count or a distance
 local HEX = "%x"
 local GUID = table.concat({ HEX:rep(8), HEX:rep(4), HEX:rep(4), HEX:rep(4), HEX:rep(12) }, "%-")
 local TOKEN = ("[%w_%-]"):rep(32) .. "[%w_%-]*"
@@ -42,7 +43,7 @@ end
 function Redact.learn(self: Redact, person: Person)
 	self:_learnName(person.name)
 	self:_learnName(person.displayName)
-	if type(person.userId) == "number" and person.userId ~= 0 then
+	if type(person.userId) == "number" and person.userId >= MIN_ID then
 		self._ids[("%d"):format(person.userId)] = true
 	end
 end
