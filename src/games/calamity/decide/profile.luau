@@ -217,7 +217,7 @@ function Profile.build(facts: Facts, overrides: Overrides?, learned: Learned?): 
 		guard = guard,
 		fight = over.fight or "auto",
 		fragile = facts.defenseCap ~= nil and facts.defenseCap <= LOW_CAP,
-		lastLife = facts.perma ~= true and facts.lives ~= nil and facts.lives <= 1,
+		lastLife = facts.perma == true and facts.lives ~= nil and facts.lives <= 1,
 		level = facts.level,
 		grade = facts.grade,
 		nodes = nodes,
