@@ -1,6 +1,7 @@
 -- Runs activities/fight for the farm: reads the enemy and the character, and presses the buttons.
 return function(ctx)
 	local Fight = require("../activities/fight")
+	local Moves = require("../decide/moves")
 	local Spacing = require("../decide/spacing")
 	local farm = ctx.farm
 	local Workspace = game:GetService("Workspace")
@@ -20,6 +21,8 @@ return function(ctx)
 	local GAP_SEC = 0.5 -- something else had the character in between
 	local APPROACH_REACH = 20
 	local CROWD_RADIUS, CROWD_EVERY = 14, 0.25
+	-- Out of the crowd so that it strings out, then back: a crowd that follows as one must still be fought
+	local CROWD_OUT_SEC, CROWD_CYCLE_SEC = 3, 8
 	local STYLES = {
 		["Stay Behind"] = "behind", ["Stay Below"] = "below", ["Hover Above"] = "above", ["Circle Around"] = "circle",
 	}
@@ -28,6 +31,7 @@ return function(ctx)
 	local at = { char = nil, hrp = nil, target = nil, root = nil, dt = 0, now = 0, defense = nil }
 	local bestHealth, lastDropAt, lastTickAt = math.huge, 0, 0
 	local crowd, crowdAt = {}, 0
+	local steppedOutAt = -math.huge
 
 	local function setting(id)
 		return ctx.store and ctx.store:get(id)
@@ -70,9 +74,19 @@ return function(ctx)
 		pcall(function() camera.CFrame = CFrame.lookAt(camera.CFrame.Position, at.root.Position) end)
 	end
 
+	-- Whether to leave the crowd. Only for who can't guard or falls to a few hits
+	local function leavesCrowd(profile, target)
+		if not (profile.fragile or profile.guard == "refused") or not Spacing.crowdSide(target, crowdNear(target)) then
+			return false
+		end
+		if at.now - steppedOutAt >= CROWD_CYCLE_SEC then steppedOutAt = at.now end
+		return at.now - steppedOutAt < CROWD_OUT_SEC
+	end
+
 	local function stand(s)
 		local where = style()
 		local target = at.root.Position
+		local profile = ctx.Character.profile()
 		local point, below = Spacing.standPoint({
 			style = where,
 			distance = setting("FarmDistance") or tonumber(S.farm.distance) or 5,
@@ -82,6 +96,9 @@ return function(ctx)
 			floorY = AC_LIMITS.automation.voidFloorY or -180,
 			downed = s.downed,
 			crowd = crowdNear(target),
+			stepOut = leavesCrowd(profile, target),
+			between = profile.fragile and not (s.feintReady or s.staggered)
+				and not Moves.hasReady(profile, ctx.Character.moveSettings()),
 		})
 		if below then
 			farm.underneathActive = true

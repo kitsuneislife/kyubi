@@ -328,6 +328,30 @@ test("a held key is let go when nobody renews it, and before a guard", function(
 	clean(s)
 end)
 
+test("a fragile character leaves a crowd, but goes on fighting", function()
+	local function farthest(cap: number?): (number, number)
+		local s, foe = raid(Vector3.new(4, 3, 0))
+		s.raidFoe("pit", Vector3.new(-2, 3, 2))
+		s.raidFoe("pit", Vector3.new(-2, 3, -2))
+		s.attribute("DefenseCap", cap)
+		s.advance(1)
+		local far, since = 0, now(s)
+		watch(s, 12, function()
+			local target = s.ctx().farm.engagedTarget
+			local root = target and target:FindFirstChild("HumanoidRootPart") or foe.model.HumanoidRootPart
+			local gap = s.position() - root.Position
+			far = math.max(far, math.sqrt(gap.X * gap.X + gap.Z * gap.Z))
+		end)
+		clean(s)
+		return far, punches(s, since)
+	end
+	local far, hits = farthest(20)
+	assert(far > 11, "stayed in the crowd: " .. far)
+	assert(hits > 10, "only kept away: " .. hits)
+	far = farthest(nil)
+	assert(far < 9, "a sturdy character left: " .. far)
+end)
+
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("combat-scenarios_spec failed", 0)
