@@ -3,8 +3,18 @@
 --
 -- Each step, in this order: claim what the state needs, enter it if new, `step`, ask
 -- `next`, then check the timeout and progress. If the claim is refused the machine is
--- paused: no callback runs and no timer counts. After a pause it asks `derive` where it
--- stands, so it never continues from an old position (ARB-11).
+-- paused: no `enter` or `step` runs and no timer counts. After a pause it asks `derive`
+-- where it stands, so it never continues from an old position (ARB-11). While another owner
+-- is in the way it goes on asking, so the state can still change and `exit` run; while the
+-- gate is closed nothing is asked.
+--
+-- A pause ends the lease, and with it everything a state began with that lease. So `enter`
+-- runs again in the same state whenever it goes on with another lease; its time goes on.
+-- Write `enter` so that it can run twice without an `exit` in between.
+--
+-- A machine may work for another one, as combat does for a raid. The caller passes its own
+-- lease to `step`; the machine then claims and releases nothing. In the caller's state:
+-- `enter` starts it, `step` steps it, `exit` stops it; the caller's `onLost` calls `lose`.
 --
 -- Callbacks that throw are not caught here: run `step` through the error log's `run`, and
 -- call `stop` when the log says the feature has stopped.
@@ -25,21 +35,26 @@ export type State = {
 	-- Ending states (Done, SetAside) have only `terminal` and `text`.
 	terminal: ("done" | "setAside")?,
 	timeout: number?, -- seconds, required unless terminal
-	onTimeout: string?, -- a state or Machine.RETRY, required unless terminal
+	-- A state or Machine.RETRY, required unless terminal. Only RETRY counts as a failure, so
+	-- states that time out into each other never end.
+	onTimeout: string?,
 	need: { string }?, -- resources; none means it only watches
 	want: { string }?,
 	rung: number?, -- when it differs from the machine's, e.g. a raid in progress
-	checkpoint: boolean?, -- entering it is real progress: forget earlier failures
+	checkpoint: boolean?, -- reaching it through `next` is progress: forget earlier failures
 	enter: ((ctx: any, snapshot: any, lease: Arbiter.Lease?) -> ())?,
 	step: ((ctx: any, snapshot: any, dt: number, lease: Arbiter.Lease?) -> ())?,
 	exit: ((ctx: any, why: string) -> ())?, -- release keys and prompts; must not yield
 	progress: ((snapshot: any) -> number?)?, -- distance, enemy HP, wave
+	-- Which way is better: "down" for a distance or HP, "up" for a wave. Then only a new best
+	-- counts. Default "any": every change counts, so standing back and forth is never stuck.
+	progressTo: ("down" | "up" | "any")?,
 	progressStep: number?, -- smallest change that counts, default 1
 	onStall: ((ctx: any, snapshot: any, level: number) -> ())?, -- 1 re-path, 2 change approach
 }
 
 export type Definition = {
-	name: string, -- the arbiter owner, shown to the player
+	name: string, -- the arbiter owner, shown to the player; two machines need two names
 	rung: number,
 	initial: string,
 	setAside: string, -- the terminal state used when retries run out
@@ -68,14 +83,18 @@ type MachineData = {
 	_ctx: any,
 	_phase: Phase,
 	_state: string,
-	_entered: boolean,
+	_entered: boolean, -- `enter` has begun, so `exit` is owed
+	_ready: boolean, -- `enter` ran with `_readyLease`, and that lease was not lost since
+	_readyLease: Arbiter.Lease?,
 	_derive: boolean, -- ask `derive` before going on
 	_elapsed: number,
 	_wait: number, -- seconds left before a retry, or of being set aside
 	_failures: number,
 	_reason: string,
 	_lease: Arbiter.Lease?,
-	_mark: number?, -- last progress that counted
+	_borrowed: Arbiter.Lease?, -- the caller's, while it works for another machine
+	_mark: number?, -- last progress that counted; the best one when it has a direction
+	_remark: boolean, -- the first reading after a pause may be worse than the best one
 	_stalled: number,
 	_stallLevel: number,
 	_run: number, -- changes on start and stop, so a step notices a callback stopped it
@@ -95,6 +114,10 @@ local function checkState(def: Definition, name: string, state: State)
 	end
 	if state.terminal then
 		return
+	end
+	local direction = state.progressTo
+	if direction ~= nil and direction ~= "down" and direction ~= "up" and direction ~= "any" then
+		error(where .. " has an unknown progressTo", 4)
 	end
 	local timeout = state.timeout
 	if not timeout or not (timeout > 0 and timeout < math.huge) then
@@ -132,13 +155,17 @@ function Machine.new(def: Definition, arbiter: Arbiter.Arbiter, ctx: any): Machi
 		_phase = "off",
 		_state = def.initial,
 		_entered = false,
+		_ready = false,
+		_readyLease = nil,
 		_derive = true,
 		_elapsed = 0,
 		_wait = 0,
 		_failures = 0,
 		_reason = "",
 		_lease = nil,
+		_borrowed = nil,
 		_mark = nil,
+		_remark = false,
 		_stalled = 0,
 		_stallLevel = 0,
 		_run = 0,
@@ -148,10 +175,8 @@ function Machine.new(def: Definition, arbiter: Arbiter.Arbiter, ctx: any): Machi
 end
 
 function Machine._resolve(self: Machine, text: Text?, snapshot: any): string?
-	if type(text) == "function" then
-		return text(snapshot, self._ctx)
-	end
-	return text
+	local value = if type(text) == "function" then text(snapshot, self._ctx) else text
+	return if value ~= "" then value else nil
 end
 
 function Machine._report(self: Machine, text: string, why: string?, secondsLeft: number?): Status
@@ -162,31 +187,33 @@ end
 function Machine._setState(self: Machine, name: string)
 	self._state = name
 	self._entered = false
+	self._ready = false
+	self._readyLease = nil
 	self._elapsed = 0
 	self._mark = nil
+	self._remark = false
 	self._stalled = 0
 	self._stallLevel = 0
 end
 
--- The books change before `exit` runs, so an exit that throws cannot trap the machine.
-function Machine._leave(self: Machine, name: string, wasEntered: boolean, why: string, release: boolean)
+-- Runs the old state's `exit`, once the books show the new state: an exit that throws, or
+-- calls `stop`, cannot trap the machine. The caller finishes its work, then rethrows.
+function Machine._leave(self: Machine, name: string, wasEntered: boolean, why: string, release: boolean): (boolean, any)
 	local exit = self._def.states[name].exit
 	local ok: boolean, err: any = true, nil
 	if wasEntered and exit then
-		-- exit touches the game and may fail; leases are released first, then it is rethrown
-		ok, err = pcall(exit, self._ctx, why)
+		ok, err = pcall(exit, self._ctx, why) -- it touches the game and may fail
 	end
 	if release then
 		self._lease = nil
 		self._arbiter:release(self._def.name)
 	end
-	if not ok then
-		error(err, 0)
-	end
+	return ok, err
 end
 
-function Machine._goto(self: Machine, name: string, reason: string?, snapshot: any): Status
-	local old, wasEntered = self._state, self._entered
+-- `earned`: `next` chose it from what happened, so a checkpoint counts as progress.
+function Machine._goto(self: Machine, name: string, reason: string?, snapshot: any, earned: boolean?): Status
+	local old, wasEntered, run = self._state, self._entered, self._run
 	local why = if reason and reason ~= "" then reason else "moving on"
 	local target = self._def.states[name]
 	if name == RETRY then
@@ -201,19 +228,31 @@ function Machine._goto(self: Machine, name: string, reason: string?, snapshot: a
 		self._phase = terminal
 		self._wait = if terminal == "setAside" then SET_ASIDE_SECONDS else 0
 		self._failures = 0
-	elseif target.checkpoint then
+	elseif target.checkpoint and earned then
 		self._failures = 0
 	end
-	local text = self:_resolve(target.text, snapshot) or name
-	local status = if terminal == "setAside"
-		then self:_report(`{text}: {why}`, why, self._wait)
-		else self:_report(text, self:_resolve(target.why, snapshot), target.timeout)
-	self:_leave(old, wasEntered, why, terminal ~= nil)
-	return status
+	-- stands when a text below fails: whoever steps the machine must still see it end
+	self:_report(name, why, if terminal == "setAside" then self._wait else nil)
+	local ok, err = self:_leave(old, wasEntered, why, terminal ~= nil)
+	if self._run == run then
+		local text = self:_resolve(target.text, snapshot) or name
+		if terminal == "setAside" then
+			self:_report(`{text}: {why}`, why, self._wait)
+		else
+			self:_report(text, self:_resolve(target.why, snapshot), target.timeout)
+		end
+	end
+	if not ok then
+		error(err, 0)
+	end
+	return self._status
 end
 
 function Machine._fail(self: Machine, why: string, snapshot: any): Status
 	local cooldown = if self._def.cooldown then self._def.cooldown(snapshot) else nil
+	if cooldown and not (cooldown > 0 and cooldown < math.huge) then
+		cooldown = nil -- no wait at all would try again every frame
+	end
 	self._failures += 1
 	local wait = RETRY_WAITS[self._failures]
 	if cooldown or not wait then
@@ -230,15 +269,60 @@ function Machine._fail(self: Machine, why: string, snapshot: any): Status
 	self._phase = "retrying"
 	self._wait = wait
 	self._reason = why
-	local status = self:_report("Waiting: trying again after a problem", why, wait)
-	self:_leave(old, wasEntered, why, true)
-	return status
+	self:_report("Waiting: trying again after a problem", why, wait)
+	local ok, err = self:_leave(old, wasEntered, why, true)
+	if not ok then
+		error(err, 0)
+	end
+	return self._status
+end
+
+function Machine._lose(self: Machine)
+	self._lease = nil
+	self._ready = false
+	self._derive = true
+end
+
+-- Tells a machine that works for another one what the caller's lease lost. Only a resource
+-- its state needs concerns it.
+function Machine.lose(self: Machine, lost: Arbiter.Lost)
+	if not self._lease then
+		return
+	end
+	local kept = lost.kept
+	for _, resource in self._def.states[self._state].need or {} do
+		kept = kept and not table.find(lost.resources, resource)
+	end
+	if not kept then
+		self:_lose()
+	end
+	if self._def.onLost then
+		self._def.onLost(self._ctx, { cause = lost.cause, resources = lost.resources, kept = kept, winner = lost.winner })
+	end
+end
+
+-- The same as `_acquire` with the caller's lease.
+function Machine._borrow(self: Machine, need: { string }, lease: Arbiter.Lease): string?
+	for _, resource in need do
+		if not self._arbiter:isValid(lease, resource) then
+			self:_lose()
+			local holder = self._arbiter:holderOf(resource)
+			return if holder and holder.owner ~= lease.owner
+				then holder.reason
+				else `{lease.owner} does not hold {resource}`
+		end
+	end
+	self._lease = lease
+	return nil
 end
 
 -- Holds what the state needs. Returns the reason when it cannot.
 function Machine._acquire(self: Machine, name: string, snapshot: any): string?
 	local state = self._def.states[name]
 	local need = state.need
+	if self._borrowed then
+		return self:_borrow(need or {}, self._borrowed)
+	end
 	if not need or #need == 0 then
 		if self._lease then
 			self._lease = nil
@@ -255,8 +339,7 @@ function Machine._acquire(self: Machine, name: string, snapshot: any): string?
 		reason = self:_resolve(state.text, snapshot) or name,
 		onLost = function(lost)
 			if not lost.kept then
-				self._lease = nil
-				self._derive = true
+				self:_lose()
 			end
 			if self._def.onLost then
 				self._def.onLost(self._ctx, lost)
@@ -269,7 +352,7 @@ function Machine._acquire(self: Machine, name: string, snapshot: any): string?
 	end
 	-- A refused renewal leaves the old lease; a paused machine must hold nothing.
 	if self._lease then
-		self._lease = nil
+		self:_lose()
 		self._arbiter:release(self._def.name)
 	end
 	return if holder then holder.reason else "waiting"
@@ -277,11 +360,20 @@ end
 
 function Machine._checkProgress(self: Machine, state: State, snapshot: any, dt: number): boolean
 	local value = if state.progress then state.progress(snapshot) else nil
-	if value == nil then
+	if value == nil or value ~= value then
 		return false
 	end
 	local mark = self._mark
-	if mark == nil or math.abs(value - mark) >= (state.progressStep or 1) then
+	local gain = 0
+	if mark then
+		local direction = state.progressTo
+		gain = if direction == "down" then mark - value elseif direction == "up" then value - mark else math.abs(value - mark)
+		if self._remark and gain < 0 then
+			self._mark = value -- moved back during the pause: measure from here
+		end
+	end
+	self._remark = false
+	if mark == nil or gain >= (state.progressStep or 1) then
 		self._mark = value
 		self._stalled = 0
 		self._stallLevel = 0
@@ -321,7 +413,10 @@ function Machine.stop(self: Machine, why: string?)
 	self._phase = "off"
 	self:_setState(self._def.initial)
 	self:_report("Off", why, nil)
-	self:_leave(old, wasEntered, why or "turned off", true)
+	local ok, err = self:_leave(old, wasEntered, why or "turned off", true)
+	if not ok then
+		error(err, 0)
+	end
 end
 
 function Machine._pause(self: Machine, reason: string): Status
@@ -331,7 +426,12 @@ function Machine._pause(self: Machine, reason: string): Status
 end
 
 -- Call every frame while the activity is the queue's current one. `dt` is the frame time.
-function Machine.step(self: Machine, snapshot: any, dt: number): Status
+-- `lease` is the caller's, for a machine that works for another one.
+function Machine.step(self: Machine, snapshot: any, dt: number, lease: Arbiter.Lease?): Status
+	self._borrowed = lease
+	if not (dt > 0 and dt < math.huge) then
+		dt = 0
+	end
 	if self._phase == "off" or self._phase == "done" or self._phase == "setAside" then
 		return self._status
 	end
@@ -347,8 +447,16 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 	end
 
 	local def, run = self._def, self._run
-	if self._derive then
+	self._arbiter:step() -- a lease that ran out in a long frame is a pause: derive first
+	if self._run ~= run then
+		return self._status
+	end
+	local open, closed = self._arbiter:gate()
+	if not open then
+		return self:_pause(closed or "waiting for the game") -- there may be no character to read
+	elseif self._derive then
 		local name = (if def.derive then def.derive(self._state, snapshot) else nil) or self._state
+		self._derive = false -- a loss during the claim below sets it again
 		if name ~= self._state then
 			local status = self:_goto(name, "the game moved on", snapshot)
 			if def.states[name] == nil or def.states[name].terminal or self._run ~= run then
@@ -364,19 +472,25 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 		return self:_pause(blocked)
 	end
 	self._phase = "running"
-	self._derive = false
 
-	local state = def.states[self._state]
-	if not self._entered then
-		if state.enter then
-			state.enter(self._ctx, snapshot, self._lease)
-		end
-		self._entered = self._run == run
-	else
+	local state, held = def.states[self._state], self._lease
+	if self._entered then
 		self._elapsed += dt
 	end
-	if self._run == run and state.step then
-		state.step(self._ctx, snapshot, dt, self._lease)
+	if not self._ready or self._readyLease ~= held then
+		self._entered = true -- before the call: a failed `enter` may have pressed a key
+		if state.enter then
+			state.enter(self._ctx, snapshot, held)
+		end
+		if self._run == run then
+			self._ready = self._lease == held
+			self._readyLease = held
+			self._remark = true
+		end
+	end
+	-- `enter` may have cost the lease by claiming something itself
+	if self._run == run and self._lease == held and state.step then
+		state.step(self._ctx, snapshot, dt, held)
 	end
 	if self._run ~= run then
 		return self._status
@@ -384,7 +498,7 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 
 	local target, reason = def.next(self._state, snapshot, self._elapsed)
 	if target and target ~= self._state then
-		return self:_goto(target, reason, snapshot)
+		return self:_goto(target, reason, snapshot, true)
 	end
 	local timeout = state.timeout or 0
 	if self._elapsed >= timeout then

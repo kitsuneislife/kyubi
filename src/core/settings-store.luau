@@ -5,12 +5,16 @@
 --
 -- File, version 1 and up: { "schema": n, "values": { id: value } }. Version 0 is the old
 -- hub's flat { id: value }. Only what the player changed is in it, so a better default still
--- reaches everyone else. Ids this version does not know are kept as they are.
+-- reaches everyone else. Ids and order keys this version does not know are kept as they are.
+-- After each save the same text goes to a second file, used when the first one is broken.
+-- One store per file: of two, the last to save wins.
 
 local Schema = require("./settings-schema")
 
 local SAVE_DELAY = 1.5 -- seconds after the last change, as in the old hub
 local MAX_BACKUPS = 20
+local GOOD_SUFFIX = ".last-good"
+local NEWER = "Your settings were saved by a newer kyubi. Run the script again to update."
 
 export type Files = {
 	exists: (path: string) -> boolean,
@@ -51,6 +55,7 @@ type StoreData = {
 	_values: Values, -- what the player changed, validated
 	_defaults: Values,
 	_unknown: Values,
+	_strangers: { [string]: { Schema.Stranger } }, -- unknown keys of saved orders
 	_missing: { [string]: string },
 	_live: { [string]: { Schema.Option } }, -- options the game gave, by setting
 	_listeners: { [string]: { Listener } },
@@ -63,12 +68,16 @@ SettingsStore.__index = SettingsStore
 
 export type Store = typeof(setmetatable({} :: StoreData, SettingsStore))
 
+-- "a.json" and ".good" give "a.good.json".
+local function beside(path: string, suffix: string): string
+	local base, extension = string.match(path, "^(.*)(%.%w+)$")
+	return `{base or path}{suffix}{extension or ""}`
+end
+
 -- Puts a copy of a broken file next to it. Executors have no rename.
 local function backUp(files: Files, path: string, text: string): string?
-	local base, extension = string.match(path, "^(.*)(%.%w+)$")
 	for index = 1, MAX_BACKUPS do
-		local suffix = if index == 1 then ".corrupt" else `.corrupt-{index}`
-		local target = `{base or path}{suffix}{extension or ""}`
+		local target = beside(path, if index == 1 then ".corrupt" else `.corrupt-{index}`)
 		-- the executor may refuse any of these; then the original must stay untouched
 		local ok, done = pcall(function()
 			if files.exists(target) then
@@ -106,19 +115,77 @@ function SettingsStore._lock(self: Store, why: string): Report
 	return { status = "locked", message = why .. " Changes will not be saved this time.", adjusted = {} }
 end
 
+-- Text to values of this version. Nil when it makes no sense; the second result is the
+-- version it had, also when that is newer than this build.
+function SettingsStore._parse(self: Store, text: string): (Values?, number?)
+	local options = self._options
+	-- throws on text that is not JSON, for example a half-written file
+	local decoded, document = pcall(options.json.decode, text)
+	local version: number?, found: Values? = nil, nil
+	if decoded then
+		version, found = unwrap(document)
+	end
+	if not version or not found then
+		return nil, nil
+	elseif version > options.version then
+		return nil, version
+	end
+	local saved = found :: Values
+	local values = saved
+	for step = version, options.version - 1 do
+		-- a migration may meet a shape nobody expected
+		local ok, migrated = pcall(options.migrations[step], values)
+		if not ok or type(migrated) ~= "table" then
+			return nil, nil
+		end
+		values = migrated
+	end
+	if version == 0 and next(saved) ~= nil and not self:_recognises(saved, values) then
+		return nil, nil
+	end
+	return values, version
+end
+
+-- Version 0 has no mark of its own, so any JSON looks like it. It is ours when it has an id
+-- we know or one that a migration used up.
+function SettingsStore._recognises(self: Store, saved: Values, values: Values): boolean
+	for id in saved do
+		if values[id] == nil then
+			return true
+		end
+	end
+	for id in values do
+		if self._options.schema.byId[id] then
+			return true
+		end
+	end
+	return false
+end
+
 function SettingsStore._recover(self: Store, files: Files, text: string): Report
-	local backup = backUp(files, self._options.path, text)
+	local path = self._options.path
+	local backup = backUp(files, path, text)
 	if not backup then
 		return self:_lock("Your settings file is damaged and could not be copied.")
 	end
+	-- there may be no such file
+	local read, goodText = pcall(files.read, beside(path, GOOD_SUFFIX))
+	local good: Values?, version: number? = nil, nil
+	if read and type(goodText) == "string" then
+		good, version = self:_parse(goodText)
+	end
+	if version and version > self._options.version then
+		return self:_lock(NEWER)
+	end
+	local adjusted = if good then self:_accept(good) else {}
 	local saved, err = self:save()
 	if not saved then
 		return self:_lock("Your settings file is damaged and could not be replaced: " .. tostring(err))
 	end
 	return {
 		status = "recovered",
-		message = `Your settings file was damaged. Defaults are in use; the old file is {backup}.`,
-		adjusted = {},
+		message = `Your settings file was damaged. {if good then "The last good copy is" else "Defaults are"} in use; the old file is {backup}.`,
+		adjusted = adjusted,
 	}
 end
 
@@ -127,7 +194,11 @@ function SettingsStore._accept(self: Store, values: Values): { string }
 	for id, raw in values do
 		local entry = self._options.schema.byId[id]
 		if entry then
-			local value, problem = Schema.validate(entry, raw)
+			local known = raw
+			if entry.type == "order" and type(raw) == "table" then
+				known, self._strangers[id] = Schema.splitOrder(entry, raw)
+			end
+			local value, problem = Schema.validate(entry, known)
 			self._values[id] = value
 			if problem then
 				table.insert(adjusted, id)
@@ -152,7 +223,7 @@ end
 function SettingsStore._load(self: Store): Report
 	local options = self._options
 	local files = options.files
-	if not files then
+	if not files or not files.exists or not files.read or not files.write then
 		return self:_lock("This executor cannot save files.")
 	end
 	-- file functions belong to the executor and may throw
@@ -164,26 +235,13 @@ function SettingsStore._load(self: Store): Report
 	if not found or not read or type(text) ~= "string" then
 		return self:_lock("Your settings file could not be read.")
 	end
-	-- throws on text that is not JSON, for example a half-written file
-	local decoded, document = pcall(options.json.decode, text)
-	local version: number?, values: Values? = nil, nil
-	if decoded then
-		version, values = unwrap(document)
-	end
-	if not version or not values then
+	local values, version = self:_parse(text)
+	if version and version > options.version then
+		return self:_lock(NEWER)
+	elseif not version or not values then
 		return self:_recover(files, text)
-	elseif version > options.version then
-		return self:_lock("Your settings were saved by a newer kyubi. Run the script again to update.")
 	end
-	for step = version, options.version - 1 do
-		-- a migration may meet a shape nobody expected
-		local ok, migrated = pcall(options.migrations[step], values :: Values)
-		if not ok or type(migrated) ~= "table" then
-			return self:_recover(files, text)
-		end
-		values = migrated
-	end
-	local adjusted = self:_accept(values :: Values)
+	local adjusted = self:_accept(values)
 	local message = if #adjusted > 0
 		then `{#adjusted} saved settings were not valid any more and were corrected.`
 		else nil
@@ -210,6 +268,7 @@ function SettingsStore.open(options: Options): (Store, Report)
 		_values = {},
 		_defaults = defaults,
 		_unknown = {},
+		_strangers = {},
 		_missing = {},
 		_live = {},
 		_listeners = {},
@@ -265,12 +324,16 @@ function SettingsStore.set(self: Store, id: string, raw: any): (any, string?)
 end
 
 function SettingsStore._notify(self: Store, id: string)
-	for _, listener in table.clone(self._listeners[id] or {}) do
+	local list = self._listeners[id] or {}
+	for _, listener in table.clone(list) do
+		if not table.find(list, listener) then
+			continue -- an earlier listener stopped it
+		end
 		-- one broken row must not keep the others from updating
 		local ok, err = pcall(listener, self:get(id), id)
 		local onError = self._options.onError
 		if not ok and onError then
-			onError(id, err)
+			pcall(onError, id, err) -- nor may a broken reporter
 		end
 	end
 end
@@ -437,9 +500,18 @@ function SettingsStore.save(self: Store): (boolean, string?)
 	for id, value in self._values do
 		values[id] = Schema.toStored(options.schema.byId[id], value)
 	end
+	for id, strangers in self._strangers do
+		values[id] = Schema.joinOrder(values[id], strangers)
+	end
 	-- the disk may be full or the executor may refuse; the change stays due
 	local ok, err = pcall(function()
-		files.write(options.path, options.json.encode({ schema = options.version, values = values }))
+		local text = options.json.encode({ schema = options.version, values = values })
+		files.write(options.path, text)
+		if files.read(options.path) ~= text then
+			error("the file does not hold what was written", 0)
+		end
+		-- only a spare: the settings are saved even when this one fails
+		pcall(files.write, beside(options.path, GOOD_SUFFIX), text)
 	end)
 	if not ok then
 		self._dirtyAt = options.clock()

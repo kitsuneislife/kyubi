@@ -4,6 +4,7 @@
 -- A goal is only remembered here; it never starts by itself.
 
 local Schema = require("../../core/settings-schema")
+local BossNames = require("./farm/boss-names")
 
 type Values = { [string]: any }
 
@@ -59,12 +60,21 @@ local function migrateGoal(activities: { Schema.Option }, values: Values)
 	elseif #switches > 1 then
 		values.FarmGoal = "custom"
 	end
+	local on = queue
 	if #switches > 0 and values.FarmGoal == "custom" then
-		queue = switches
+		-- only what was on runs, in the player's own order when there is one
+		on = switches
+		local order = queue or {}
+		for _, key in switches do
+			if not table.find(order, key) then
+				table.insert(order, key)
+			end
+		end
+		queue = order
 	end
-	if queue then
+	if queue and on then
 		values.FarmQueue = queue -- validation adds the others after these
-		values.FarmQueueOn = table.clone(queue)
+		values.FarmQueueOn = table.clone(on)
 	end
 end
 
@@ -91,6 +101,37 @@ local RETIRED = {
 	"FarmPriority5",
 	"FarmSkills",
 }
+
+-- These move, spend, fight or cannot be undone, so the player switches them on again.
+local NEVER_CARRIED = {
+	"FarmRerollReincarnate",
+	"FarmAutoAssess",
+	"FarmAutoStats",
+	"FarmAutoFood",
+	"MoveFly",
+	"MoveNoclip",
+	"MoveSpeedBoost",
+	"ParryEnabled",
+	"InstaKillEnabled",
+}
+
+-- The old list showed the names of the game's journal, which may differ from the labels here.
+local function migrateBosses(schema: Schema.Schema, values: Values)
+	local saved: any = values.FarmBossTargets
+	if type(saved) ~= "table" then
+		return
+	end
+	local bosses = {}
+	for _, option in schema.byId.FarmBossTargets.options or {} do
+		table.insert(bosses, { Name = option.label, Key = option.key })
+	end
+	local names: { any } = {}
+	for _, name: any in ipairs(saved :: { any }) do
+		local boss = if type(name) == "string" then BossNames.fromLabel(bosses, name) else nil
+		table.insert(names, if boss then boss.Key else name)
+	end
+	values.FarmBossTargets = names
+end
 
 local function dropPlayers(values: Values)
 	local saved: any = values.ParryTargets
@@ -119,6 +160,10 @@ function Migration.fromOldHub(schema: Schema.Schema, activities: { Schema.Option
 		for _, id in RETIRED do
 			values[id] = nil
 		end
+		for _, id in NEVER_CARRIED do
+			values[id] = nil
+		end
+		migrateBosses(schema, values)
 		dropPlayers(values)
 		return migrateLabels(values)
 	end
