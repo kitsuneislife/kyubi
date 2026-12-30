@@ -29,7 +29,7 @@ local function newWorld(): any
 	local world: any = {
 		now = 100, at = Route.point(0, 3, 0), floor = 0, frozen = false, dead = false,
 		view = { wantTeleport = false }, teleports = 0, released = 0, writes = 0, lastFace = nil, safe = false,
-		pathPoints = nil, ceiling = false, highest = 0,
+		pathPoints = nil, ceiling = false, highest = 0, rays = 0,
 	}
 	local body = {
 		view = function()
@@ -57,6 +57,7 @@ local function newWorld(): any
 			world.released += 1
 		end,
 		floorBelow = function(_)
+			world.rays += 1
 			return world.floor
 		end,
 		ceiling = function()
@@ -578,6 +579,15 @@ test("an errand held by typing reads as paused, with the reason", function()
 	local status, text = runErrand(world, errand, pointGoal(100), 1)
 	eq(status, "paused")
 	eq(text, "Waiting: you are typing")
+end)
+
+test("waiting for the ground looks for it four times a second", function()
+	local world = newWorld()
+	world.floor = nil
+	world.run(pointGoal(100), 5)
+	local rays = world.rays
+	world.run(pointGoal(100), 2)
+	eq(world.rays - rays <= 20, true, "rays " .. world.rays - rays)
 end)
 
 print(("navigation_spec: %d passed, %d failed"):format(passed, failed))

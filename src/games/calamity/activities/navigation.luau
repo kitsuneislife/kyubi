@@ -95,6 +95,7 @@ export type Trip = {
 	aim: Point?, -- target position when the leg was measured
 	present: boolean,
 	loaded: boolean,
+	groundAt: number, -- when to look for the ground again
 	choice: Route.Choice?,
 	progress: Progress.Progress,
 	tried: { [string]: boolean }, -- doors that did not open
@@ -199,6 +200,7 @@ local function enter(self: Navigation, trip: Trip, state: TravelState.State, rea
 	local wasDriving, previous = isDriving(trip), trip.state
 	trip.state = state
 	trip.since = self._options.clock()
+	trip.groundAt = 0
 	trip.holdAt = nil
 	trip.hanging = view ~= nil and (state == "Held" or state == "WaitTarget") and isOffGround(self, view.position)
 	if state == "Fade" or previous == "Paused" or previous == "Held" then
@@ -238,6 +240,7 @@ local function newTrip(lease: Arbiter.Lease, goal: Goal, key: string, now: numbe
 		aim = nil,
 		present = false,
 		loaded = false,
+		groundAt = 0,
 		choice = nil,
 		progress = Progress.new(),
 		tried = {},
@@ -515,7 +518,8 @@ local function snapshotOf(self: Navigation, trip: Trip, view: View, now: number,
 		stuck = Progress.watch(trip.progress, math.min(dt, FRAME_MAX), Route.distance(view.position, choice.to))
 	end
 	local atGoal = isAtGoal(trip, view.position)
-	if atGoal and trip.state ~= "Arrived" and trip.state ~= "Settle" then
+	if atGoal and trip.state ~= "Arrived" and trip.state ~= "Settle" and now >= trip.groundAt then
+		trip.groundAt = now + LOOKUP_EVERY
 		trip.loaded = (goal.find ~= nil and trip.present)
 			or (trip.stand ~= nil and self._options.body.floorBelow(trip.stand) ~= nil)
 	end
