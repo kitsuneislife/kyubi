@@ -120,7 +120,6 @@ return function(ctx)
 	farm.shrineKneelOwned  = false
 	farm.shrineBusy        = false
 	farm.shrineBackoffTo   = 0
-	farm.cappedAtStatCap   = -1
 
 	-- Raid instance state & strict RaidArena bounds helper (InRaid attribute is a string: "pit" | "vault" | "ton")
 	local RaidHelper = {

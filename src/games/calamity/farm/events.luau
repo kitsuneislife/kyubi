@@ -26,7 +26,6 @@ return function(ctx)
 			local lv = tonumber(LocalPlayer:GetAttribute("Level")) or prevLevel
 			if lv > prevLevel then
 				prevLevel = lv
-				farm.cappedAtStatCap = -1
 				ctx.logEvent("Level up", ("Reached level %d (%d points to spend)"):format(
 					lv, tonumber(LocalPlayer:GetAttribute("InvestmentPoints")) or 0
 				))
@@ -38,7 +37,6 @@ return function(ctx)
 			local gr = tostring(LocalPlayer:GetAttribute("Grade") or "")
 			if gr ~= "" and gr ~= prevGrade then
 				prevGrade = gr
-				farm.cappedAtStatCap = -1
 				ctx.logEvent("Grade promoted", ("Promoted to %s"):format(gr))
 			end
 		end))
