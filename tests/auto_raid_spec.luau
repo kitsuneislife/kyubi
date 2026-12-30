@@ -240,6 +240,29 @@ test("a loss is counted once; the second in a row stops the raids", function()
 	eq((world.auto:ready()), true)
 end)
 
+test("another grade or raid forgets the losses in a row", function()
+	local world = setup()
+	for _ = 1, 2 do
+		world.id, world.live = "pit", { state = "lost", wave = 4 }
+		world.run(1)
+		world.id = nil
+		world.run(0.2)
+	end
+	eq((world.auto:ready()), false)
+	world.settings.FarmRaidGrade = "grade4"
+	world.run(0.1)
+	eq((world.auto:ready()), true)
+end)
+
+test("an entrance that navigation gave up on is set aside at once", function()
+	local world = setup()
+	world.run(2)
+	world.travel = "aside"
+	world.run(0.3)
+	eq(world.status.phase, "setAside")
+	eq(world.status.why, "Going to the Disciplinary Pit")
+end)
+
 test("a raid that never ends says how to leave", function()
 	local world = setup()
 	world.id, world.live = "pit", { state = "won", wave = 15 }
@@ -259,6 +282,17 @@ test("a raid that opens during a retry is played at once", function()
 	world.id, world.live, world.foes = "pit", { state = "fight", wave = 1 }, { { key = "a", at = 1, health = 1, gap = 5 } }
 	world.run(0.5)
 	eq(world.auto:status().phase, "running", world.auto:status().text)
+end)
+
+test("a missing level is something only the player can solve", function()
+	local world = setup()
+	world.settings.FarmRaidArena, world.me.level = "ton", 12
+	world.run(0.1)
+	eq(world.auto:needs().kind, "level")
+	eq(world.auto:needs().text, "Ton Room needs level 40. You are 12")
+	world.me.level = 40
+	world.run(0.1)
+	eq(world.auto:needs(), nil)
 end)
 
 print(`{passed} passed, {failed} failed`)

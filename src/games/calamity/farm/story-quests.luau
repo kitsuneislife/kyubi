@@ -29,6 +29,7 @@ return function(ctx)
 	local VEIL_ENERGY = 42 -- what the veil costs (3.4)
 	local VEIL_CHARGE_SEC, VEIL_TRY_SEC = 20, 10 -- seconds of charging, then of casting with what there is (design)
 	local veilChargeAt = nil
+	local veilTriedAt, veilSeenAt = 0, 0 -- casting without cursed energy
 	local GROUND_WAIT_SEC = 6.0 -- curses appear a few seconds after we arrive
 
 	-- Highest negativity first. Low levels stay near 0.6, where Grade 4 to 3 curses live
@@ -73,9 +74,15 @@ return function(ctx)
 		local flat = Vector3.new(anchor.X - myHrp.Position.X, 0, anchor.Z - myHrp.Position.Z).Magnitude
 		if flat > 60 then
 			dismountUnderneathIfNeeded(myChar, myHrp)
-			Movement.setFarmDriving(true)
-			Movement.stepTowardPoint(myChar, myHrp, anchor + Vector3.new(0, 3.0, 0), S.move.tweenSpeed, dt, 24)
-			Automation.status = ("Going to %s (%dm)"):format(name, math.floor(flat + 0.5))
+			local travel, text = Movement.farmTravel({
+				kind = "point", key = "ground " .. name, label = name, at = anchor, reach = 55, height = 3, lift = 24,
+				speed = S.move.tweenSpeed,
+			})
+			Automation.status = text
+			if travel == "waiting" or travel == "aside" then -- out of reach: another ground
+				sustainState.emptyGrounds[name] = now + 90.0
+				sustainState.groundName = nil
+			end
 			return true
 		end
 		dismountUnderneathIfNeeded(myChar, myHrp)
@@ -144,10 +151,7 @@ return function(ctx)
 
 			local reachG = gPr and math.min((tonumber(gPr.MaxActivationDistance) or 10) - 2.0, 4.5) or 18.0
 			if distG > math.max(reachG, 3.5) then
-				dismountUnderneathIfNeeded(myChar, myHrp)
-				Movement.setFarmDriving(true)
-				Movement.stepTowardPoint(myChar, myHrp, gPos + Vector3.new(0, 2.2, 0), S.move.tweenSpeed, dt, distG > 40 and 20 or 0)
-				Automation.status = ("%s (%dm)"):format(tostring(pin.sub or pin.title or "Gathering"), math.floor(distG + 0.5))
+				ctx.SideQuests.goTo(myChar, myHrp, gPos, math.max(reachG, 3.5), dt, tostring(pin.sub or pin.title or "the material"))
 				return true
 			end
 
@@ -166,10 +170,7 @@ return function(ctx)
 		if qKind == "veil" or qKind == "lower" then
 			local dV = (pin.pos - myHrp.Position).Magnitude
 			if qKind == "veil" and dV > 12.0 then
-				dismountUnderneathIfNeeded(myChar, myHrp)
-				Movement.setFarmDriving(true)
-				Movement.stepTowardPoint(myChar, myHrp, pin.pos + Vector3.new(0, 2.5, 0), S.move.tweenSpeed, dt, 20)
-				Automation.status = ("Going to raise Veil (%dm)"):format(math.floor(dV + 0.5))
+				ctx.SideQuests.goTo(myChar, myHrp, pin.pos, 12, dt, "the place for the veil")
 				return true
 			end
 			dismountUnderneathIfNeeded(myChar, myHrp)
@@ -194,6 +195,14 @@ return function(ctx)
 				end
 			else
 				veilChargeAt = nil
+			end
+			if qKind == "veil" and profile.energy == "none" then
+				if now - veilSeenAt > 2 then veilTriedAt = now end
+				veilSeenAt = now
+				if now - veilTriedAt > VEIL_TRY_SEC then
+					ctx.SideQuests.giveUp("The veil needs cursed energy, and you have none")
+					return true
+				end
 			end
 			stopChargingCe()
 			if (now - (sustainState.lastVeilCastAt or 0)) >= 2.2 then
@@ -236,10 +245,7 @@ return function(ctx)
 
 		local arriveDist = (qKind == "talk" or qKind == "report" or qKind == "lead" or qKind == "search" or qKind == "take" or qKind == "item") and 5.2 or 8.0
 		if d > arriveDist then
-			dismountUnderneathIfNeeded(myChar, myHrp)
-			Movement.setFarmDriving(true)
-			Movement.stepTowardPoint(myChar, myHrp, pin.pos + Vector3.new(0, 2.4, 0), S.move.tweenSpeed, dt, d > 42 and 22 or 0)
-			Automation.status = ("Quest: %s (%dm)"):format(tostring(pin.title or "Objective"), math.floor(d + 0.5))
+			ctx.SideQuests.goTo(myChar, myHrp, pin.pos, arriveDist, dt, tostring(pin.title or "the quest"))
 			return true
 		end
 

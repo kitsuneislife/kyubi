@@ -74,8 +74,6 @@ function Scenario.boot(opts)
 	function s.execute()
 		sched.spawn(coroutine.create(bundle))
 		world.advance(opts.settle or 3)
-		local ctx = world.store.genv.__FluffyCalamityCtx
-		s.library = ctx and ctx.Library
 	end
 	s.execute()
 
@@ -99,31 +97,90 @@ function Scenario.boot(opts)
 		local ctx = s.ctx()
 		if not ctx then
 			return "no calamity context"
-		elseif not ctx.UIHeartbeatThread then
-			return "the options did not finish loading"
+		elseif not ctx.UIReady then
+			return "the window did not open"
 		end
 		return nil
 	end
+	-- Every switch of the settings, and one name per thing the farm can do: those choose a goal and press Start,
+	-- or Pause when that goal is the chosen one.
+	local FARMS = {
+		FarmEnabled = "custom",
+		FarmAutoBoss = "boss",
+		FarmAutoRaid = "raid",
+		FarmAutoPhoneJobs = "job",
+		FarmReroll = "reroll",
+		FarmAutoClanQuests = "custom", -- side quests only
+	}
 	function s.toggles(): { string }
 		local out = {}
-		for id in s.library.Toggles do
+		for id in FARMS do
 			table.insert(out, id)
+		end
+		for _, entry in s.ctx().window.ctx.model.settings.entries do
+			if entry.type == "toggle" then
+				table.insert(out, entry.id)
+			end
 		end
 		table.sort(out)
 		return out
 	end
 	function s.toggle(id: string, on: boolean)
-		local toggle = s.library.Toggles[id] or error("harness: no toggle " .. id, 2)
+		local ctx = s.ctx()
+		local goal = FARMS[id]
+		if not goal then
+			s.option(id, on)
+			return
+		end
 		sched.spawn(coroutine.create(function()
-			toggle:SetValue(on)
+			if on then
+				local own = ctx.window.ctx.model.byId.FarmQueueOn.default
+				ctx.store:set("FarmQueueOn", if id == "FarmAutoClanQuests" then { "quests" } else own)
+				ctx.store:set("FarmGoal", goal)
+				ctx.status:press("goal-changed")
+				ctx.status:press("start")
+			elseif ctx.store:get("FarmGoal") == goal then
+				ctx.status:press("pause")
+			end
 		end))
 	end
+	-- a set is given as a list of keys
 	function s.option(id: string, value)
-		local option = s.library.Options[id] or error("harness: no option " .. id, 2)
+		local store = s.ctx().store
 		sched.spawn(coroutine.create(function()
-			option:SetValue(value)
+			local _, problem = store:set(id, value)
+			if problem then
+				error("harness: " .. id .. ": " .. problem)
+			end
 		end))
 	end
+
+	-- The window ------------------------------------------------------------------------
+	local function each(at, fn)
+		for _, inst in at:GetChildren() do
+			if not inst:IsA("GuiObject") or tree.get(inst, "Visible") then
+				fn(inst)
+				each(inst, fn)
+			end
+		end
+	end
+	-- what is on screen with that name, or with that text, inside `at` (default: the window)
+	function s.find(want: { name: string?, text: string? }, at)
+		local found
+		each(at or tree.child(world.hui, "kyubi"), function(inst)
+			local fits = (not want.name or tree.get(inst, "Name") == want.name)
+				and (not want.text or ((inst:IsA("TextLabel") or inst:IsA("TextButton")) and tree.get(inst, "Text") == want.text))
+			if fits and not found then
+				found = inst
+			end
+		end)
+		return found
+	end
+	function s.click(inst)
+		tree.fire(inst or error("harness: nothing to click", 2), "Activated")
+		world.advance(0.2)
+	end
+
 	-- the unload the hub itself offers; waits for the loops that end on their own
 	function s.unload(reason: string?)
 		local unload = world.store.genv.KyubiHubUnload

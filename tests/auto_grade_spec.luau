@@ -26,6 +26,7 @@ local function setup()
 	world.promo = { Route = "school", Full = true, Ready = false, Have = 0, Count = 1, Min = "Grade 1" }
 	world.progress = { grade = "Grade 3", exp = 100, expNeed = 100, points = 0, level = 30, trial = nil }
 	world.person = { id = "gojo", name = "Gojo", at = 5 }
+	world.me = { at = 0, health = 100, inCombat = false }
 	local function did(name)
 		world.did[name] = (world.did[name] or 0) + 1
 	end
@@ -49,6 +50,11 @@ local function setup()
 			person = function()
 				return world.person
 			end,
+			passOver = function(id)
+				did("passOver")
+				world.passed = id
+				world.person = world.other
+			end,
 			askForVouch = function(id, _now, done)
 				did("ask")
 				world.asked, world.answer = id, done
@@ -66,7 +72,10 @@ local function setup()
 		},
 		hands = {
 			me = function()
-				return { at = 0, health = 100, inCombat = false }
+				return world.me
+			end,
+			between = function(a, b)
+				return math.abs(a - b)
 			end,
 			go = function(goal)
 				world.went = goal
@@ -161,6 +170,45 @@ test("a refusal counts, and three stop it", function()
 	eq((world.ready("vouch")), true, "a vouch from elsewhere opens it again")
 end)
 
+test("someone out of reach, or who never answers, is passed over", function()
+	local world = setup()
+	world.other = { id = "nanami", name = "Nanami", at = 9 }
+	world.ready("vouch")
+	world.grade.vouch:start()
+	world.travel = "aside"
+	world.run("vouch", 0.1)
+	eq(world.passed, "gojo")
+	world.other, world.travel = nil, "arrived"
+	world.run("vouch", 1.2)
+	eq(world.asked, "nanami")
+	world.run("vouch", 33)
+	eq(world.passed, "nanami")
+	world.run("vouch", 5)
+	eq(world.status.phase, "done")
+	eq(world.did.ask, 1)
+end)
+
+test("a new run asks again after three refusals", function()
+	local world = setup()
+	world.grade.gate.asked = 3
+	world.grade.gate.have = 0
+	eq((world.ready("vouch")), false)
+	world.grade.vouch:newRun()
+	eq((world.ready("vouch")), true)
+end)
+
+test("an assessment that never begins does not hold the turn", function()
+	local world = setup()
+	world.promo.Assessing, world.note = true, ""
+	eq((world.ready("assess")), true)
+	world.grade.assess:start()
+	world.run("assess", 50)
+	eq(world.status.phase, "running")
+	world.run("assess", 15)
+	eq(world.status.phase, "setAside")
+	eq(world.status.why, "the assessment has not begun")
+end)
+
 test("another route is said, never guessed", function()
 	local world = setup()
 	world.promo.Route = "freelance"
@@ -179,6 +227,41 @@ test("points come before the assessment, only when allowed", function()
 	world.spend = false
 	world.run("stats", 0.1)
 	eq((world.ready("stats")), false, "a shrine that does not work is left alone for a while")
+end)
+
+test("a shrine that takes no points is left after 60 s", function()
+	local world = setup()
+	world.promo.Ready = true
+	world.progress.points = 4
+	world.settings.FarmAutoStats = true
+	world.run("stats", 50)
+	world.progress.points = 3
+	world.run("stats", 50)
+	eq((world.ready("stats")), true, "points were spent meanwhile")
+	world.me.at = 500
+	world.run("stats", 50)
+	eq((world.ready("stats")), true, "it was still on the way")
+	world.run("stats", 15)
+	eq((world.ready("stats")), false)
+end)
+
+test("says what only the player can solve", function()
+	local world = setup()
+	local function needs(change)
+		for key, value in change do
+			world[key] = value
+		end
+		world.ready("vouch")
+		local need = world.grade.vouch:needs()
+		return need and need.kind
+	end
+	eq(needs({}), nil, "it asks by itself")
+	world.settings.FarmAutoVouch = false
+	eq(needs({}), "vouch")
+	world.promo.Ready = true
+	eq(needs({}), "assessment")
+	world.promo.Ready, world.promo.Have, world.progress.level = false, 1, 12
+	eq(needs({}), "level")
 end)
 
 test("never starts an assessment, fights in one that runs", function()

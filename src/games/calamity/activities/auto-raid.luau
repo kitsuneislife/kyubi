@@ -46,6 +46,8 @@ type Data = {
 	_loot: any,
 	_ring: any,
 	_index: number?,
+	_blocked: string?, -- why navigation gave the way up
+	_picked: string?, -- the raid and grade the record is about
 	_stoodAt: number, -- seconds at the anchor without a ring
 	_rested: number,
 	_votedAt: number,
@@ -104,11 +106,12 @@ local STATES: { [string]: Machine.State } = {
 		onTimeout = Machine.RETRY,
 		enter = function(self: AutoRaid)
 			self._stoodAt = 0
+			self._blocked = nil
 			self._text = "Going to the raid"
 		end,
 		step = function(self: AutoRaid, facts: any, dt: number)
 			local hands, raid = self._s.hands, self._s.raid
-			if self._me.inCombat and hands.defend() then
+			if hands.defend() then -- asked every frame: the first hit only shows against the health before it
 				self._stoodAt = 0
 				self._text = "Fighting back before the raid"
 				return
@@ -125,6 +128,7 @@ local STATES: { [string]: Machine.State } = {
 			else
 				self._stoodAt = 0
 				self._text = text or `Going to {label}`
+				self._blocked = if status == "aside" then self._text else nil
 			end
 		end,
 	},
@@ -256,6 +260,8 @@ function AutoRaid.new(services: Services): AutoRaid
 		_loot = nil,
 		_ring = nil,
 		_index = nil,
+		_blocked = nil,
+		_picked = nil,
 		_stoodAt = 0,
 		_rested = 0,
 		_votedAt = -math.huge,
@@ -276,6 +282,8 @@ function AutoRaid.new(services: Services): AutoRaid
 		next = function(state: string, facts: any, elapsed: number): (string?, string?)
 			if state == "Travel" and not facts.inRaid and self._stoodAt >= ENTRANCE_WAIT then
 				return "SetAside", "Raid entrance not found"
+			elseif state == "Travel" and not facts.inRaid and self._blocked then
+				return "SetAside", self._blocked
 			end
 			return RaidFlow.next(state, facts, elapsed)
 		end,
@@ -357,6 +365,11 @@ function AutoRaid.refresh(self: AutoRaid, now: number, dt: number)
 	self._readyText = if ready.action == "go" then "Getting ready for a raid" else ready.text
 	local choice = s.setting("FarmRaidGrade") or "auto"
 	local grade, index = raid.grade(choice)
+	local picked = `{chosen} {choice}`
+	if picked ~= self._picked and not id then
+		self._picked = picked
+		self.record.lostInRow = 0 -- the losses were in another raid or grade
+	end
 	self._index = index
 	self._facts = {
 		chosen = chosen,
@@ -403,6 +416,15 @@ function AutoRaid.ready(self: AutoRaid): (boolean, string?)
 		return false, "Its turn is over"
 	end
 	return ok, reason
+end
+
+-- The level the chosen raid asks for, when it is missing.
+function AutoRaid.needs(self: AutoRaid): any
+	local raid = self._facts and not self._facts.inRaid and RaidList.byId(self._facts.chosen)
+	if raid and raid.level and self._facts.level < raid.level then
+		return { kind = "level", text = select(2, RaidFlow.ready(self._facts)) }
+	end
+	return nil
 end
 
 function AutoRaid.busy(self: AutoRaid): boolean

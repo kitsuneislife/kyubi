@@ -20,7 +20,7 @@ local PLANS: { [string]: { string } } = {
 	grade = { "vouch", "stats", "assess", "jobs", "boss" },
 	raid = { "raid" },
 	boss = { "boss" },
-	reroll = { "quests", "raid" },
+	reroll = { "quests", "raid", "boss" }, -- by level: decide/reroll-plan.luau
 }
 -- Steps with a switch of their own.
 local SWITCHES: { [string]: { [string]: string } } = {

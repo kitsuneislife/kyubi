@@ -142,7 +142,7 @@ end)
 test("a staff member joins: only the Roblox server list is asked", function()
 	local s = booted()
 	s.toggle("GuardStaff", true)
-	s.option("GuardStaffAction", "Hop")
+	s.option("GuardStaffAction", "hop")
 	s.advance(2)
 	local tree = s.tree
 	local staff = tree.make("Player", { Name = "HarnessStaff", UserId = 2 })
@@ -401,6 +401,75 @@ do
 	end)
 end
 
+-- Debug log ----------------------------------------------------------------------------------------------------
+local function logFiles(s)
+	local found = {}
+	for path, text in s.store.files do
+		if string.find(path, "^KyubiLogs/") then
+			found[path] = text
+		end
+	end
+	return found
+end
+test("debug log: one folder per session, without names, ids or the server", function()
+	local store = Scenario.newStore()
+	store.files["KyubiCalamity_events.log"] = "old"
+	local s = booted({ store = store })
+	local server = "0f8fad5b-d9cb-469f-a165-70867728950e"
+	local other = s.tree.make("Player", { Name = "SomeoneElse", DisplayName = "Some One", UserId = 7654321 })
+	s.tree.set(other, "Parent", s.world.services.Players)
+	local ctx = s.ctx()
+	ctx.logEvent("Error", "SomeoneElse (Some One, 7654321) hit HarnessPlayer in " .. server)
+	s.option("FarmGoal", "job")
+	ctx.goals:start()
+	s.advance(8)
+	local pressed = ctx.window.ctx
+	pressed:press("LogExport")
+	s.advance(1)
+	local all, count = "", 0
+	for path, text in logFiles(s) do
+		assert(string.find(path, "^KyubiLogs/%d%d%d%d%-%d%d%-%d%d_%d%d%-%d%d%-%d%d/%a+%-1%.txt$"), path)
+		all ..= text
+		count += 1
+	end
+	assert(count == 3, "log, error and export expected, got " .. count)
+	for _, private in { "SomeoneElse", "Some One", "7654321", "HarnessPlayer", "Harness Player", "harness-job", server } do
+		assert(not string.find(all, private, 1, true), private .. " is in the files")
+	end
+	assert(not string.find(all, "EspDetails", 1, true), "a default is listed as changed")
+	assert(string.find(all, "FarmGoal = job", 1, true) and string.find(all, "== Timeline, UTC", 1, true), "parts missing")
+	assert(store.files["KyubiCalamity_events.log"] == nil, "the old event log stayed")
+	clean(s, "debug log")
+	onlyRoblox(s)
+end)
+test("debug log: the page shows lines, off records nothing, clear deletes the files", function()
+	local s = booted()
+	local ctx = s.ctx()
+	s.advance(8)
+	assert(next(logFiles(s)), "nothing was saved")
+	ctx.window:go("Debug")
+	s.advance(1)
+	assert(string.find(ctx.window.ctx.infos.LogLines, "kyubi", 1, true), "no live lines")
+	s.option("LogRecord", "off")
+	ctx.debugPage.actions.LogClear()
+	s.toggle("WorldFullbright", true)
+	s.advance(10)
+	assert(next(logFiles(s)) == nil, "files stayed or came back")
+	assert(ctx.hub.recorder:size() == 0, "still recording")
+	clean(s, "debug page")
+end)
+test("debug log: a disk that always fails is told on the page and stops nothing", function()
+	local store = Scenario.newStore()
+	store.genv.makefolder = function()
+		error("no permission")
+	end
+	local s = booted({ store = store })
+	s.advance(30)
+	s.ctx().debugPage.actions.LogExport()
+	assert(string.find(s.ctx().debugPage.infos.LogState(), "stays in memory", 1, true), "not told")
+	clean(s, "broken disk")
+end)
+
 -- Teleports that fail -------------------------------------------------------------------------------------
 local function teleportFails(s)
 	s.tree.fire(s.world.services.TeleportService, "TeleportInitFailed", s.world.player, Scenario.Enum.TeleportResult.GameFull, "The server is full", 1, nil)
@@ -547,6 +616,32 @@ test("veil quest: a small energy maximum does not charge for ever", function()
 	end
 end)
 
+test("veil quest: without cursed energy the next quest gets its turn", function()
+	local s = booted()
+	local from = s.position()
+	s.attribute("Energy", "none")
+	local place = from + Vector3.new(200, 0, 0)
+	s.attribute("QuestBook", ('{"q":[{"id":"v","s":1,"k":"veil","ti":"Veil","p":{"a":[%.1f,%.1f,%.1f],"n":"there"},"rows":[]},{"id":"g","s":1,"k":"go","ti":"Go","p":{"a":[%.1f,%.1f,%.1f],"n":"there"},"rows":[]}],"o":[],"t":"v"}'):format(from.X, from.Y, from.Z, place.X, place.Y, place.Z))
+	s.toggle("FarmAutoClanQuests", true)
+	s.advance(45, function() return (s.position() - place).Magnitude < 12 end)
+	assert(s.ctx().Character.profile().energy == "none", "the profile has energy")
+	assert((s.position() - place).Magnitude < 12, "still at the veil: " .. s.status())
+	clean(s, "veil without energy")
+end)
+
+test("a raid entrance counts only with the exact id", function()
+	local s = booted()
+	local ring = s.raidRing("pit")
+	s.advance(1)
+	local zone = s.ctx().Raid.zone
+	assert(zone("pit", s.position()), "its own ring")
+	s.tree.setAttr(ring, "Raid", "pit_event")
+	assert(not zone("pit", s.position()), "another raid was taken for it")
+	s.tree.setAttr(ring, "Raid", "Pit")
+	assert(zone("pit", s.position()), "capitals do not matter")
+	clean(s, "raid ring")
+end)
+
 -- Trips ------------------------------------------------------------------------------------------------
 test("low health: the safe pocket holds the character under the ground", function()
 	local s = booted()
@@ -576,7 +671,7 @@ test("a shrine that cannot be reached does not stop the farm", function()
 	s.toggle("FarmAutoPhoneJobs", true)
 	s.advance(60) -- the trip fails: below the lowest height the script flies to
 	local since = s.world.sched.now
-	s.advance(60)
+	s.advance(340) -- a phone without an answer is left alone for 300 s
 	assert(#s.called("Phone", "In", since) > 0, "never went on call: " .. s.status())
 	clean(s, "shrine")
 end)
@@ -591,7 +686,7 @@ test("a place to eat that cannot be reached does not stop the farm", function()
 	s.toggle("FarmAutoPhoneJobs", true)
 	s.advance(125) -- all four tries
 	local since = s.world.sched.now
-	s.advance(45)
+	s.advance(340)
 	assert(#s.called("Phone", "In", since) > 2, "never went on call: " .. s.status())
 	clean(s, "food")
 end)
@@ -623,26 +718,33 @@ test("a new run restores settings, and starts nothing", function()
 	local store = Scenario.newStore() -- a new client: only the files are still there
 	store.files = s.store.files
 	local again = booted({ store = store })
-	assert(again.library.Toggles.WorldFullbright.Value == true, "WorldFullbright was not restored")
-	assert(again.library.Toggles.FarmAutoBoss.Value == false, "a farm started by itself")
+	assert(again.ctx().store:get("WorldFullbright") and again.ctx().S.world.fullbright, "WorldFullbright was not restored")
+	assert(again.ctx().store:get("FarmGoal") == "boss" and not again.ctx().goals:running(), "a farm started by itself")
 end)
 local SETTINGS_FILE = "KyubiCalamity.json"
-test("a setting has one value: in the store, the old modules, the menu and the file", function()
+test("a setting has one value: in the store, the old modules, the window and the file", function()
 	local s = booted()
 	local ctx = s.ctx()
-	s.option("GuardStaffAction", "Hop")
-	assert(ctx.store:get("GuardStaffAction") == "hop" and ctx.S.guard.staffAction == "Hop", "menu to store")
-	ctx.store:set("FarmDistance", 9)
-	assert(ctx.S.farm.distance == 9 and s.library.Options.FarmDistance.Value == 9, "store to menu")
-	s.option("FarmPriority1", s.library.Options.FarmPriority2.Value)
-	assert(ctx.S.farm.priority[1] == s.library.Options.FarmPriority1.Value, "priority")
-	assert(ctx.S.farm.priority[1] ~= ctx.S.farm.priority[2], "a priority is there twice")
+	local win = ctx.window
+	win:go("Combat")
+	win.ctx:request("FarmDistance", 9)
+	assert(ctx.store:get("FarmDistance") == 9 and ctx.S.farm.distance == 9, "window to store")
+	win:go("Safety")
+	assert(s.find({ text = "Hop" }) == nil and ctx.store:get("GuardStaffAction") ~= "hop", "already chosen")
+	s.option("GuardStaffAction", "hop")
+	s.advance(0.5)
+	assert(ctx.S.guard.staffAction == "Hop", "store to the old modules")
+	local label = win.ctx:words(win.ctx.model.byId.GuardStaffAction, "hop")
+	assert(s.find({ text = label }), "store to window: no " .. label)
+	local before = ctx.store:get("FarmQueue")
+	win.ctx:moveQueued(before[2], -1)
+	assert(ctx.store:get("FarmQueue")[1] == before[2], "order")
 	ctx.Unload() -- before the save was due
 	assert(string.find(s.store.files[SETTINGS_FILE] or "", '"hop"', 1, true), "not saved when it closed")
 	local store = Scenario.newStore()
 	store.files = s.store.files
 	local again = booted({ store = store })
-	assert(again.ctx().S.farm.distance == 9 and again.library.Options.GuardStaffAction.Value == "Hop", "not restored")
+	assert(again.ctx().S.farm.distance == 9 and again.ctx().store:get("GuardStaffAction") == "hop", "not restored")
 	clean(again, "restore")
 end)
 test("only the teleport into a raid starts the goal again", function()
@@ -723,7 +825,7 @@ test("what fights or moves is off on a new run, also when it was saved on", func
 	store.files = s.store.files
 	local again = booted({ store = store })
 	for _, id in { "ParryEnabled", "MoveFly" } do
-		assert(again.library.Toggles[id].Value == false, id .. " started by itself")
+		assert(again.ctx().store:get(id) == false, id .. " started by itself")
 	end
 	assert(again.ctx().S.parry.enabled == false, "the old modules think it is on")
 end)
@@ -741,6 +843,116 @@ test("the settings of the old hub are carried over, and its file is kept", funct
 	s.advance(4)
 	assert(s.store.files[SETTINGS_FILE] ~= old, "never saved in the new form")
 	clean(s, "migration")
+end)
+test("the window: pick a goal, start it, pause it, press a button", function()
+	local s = booted()
+	local ctx = s.ctx()
+	s.click(s.find({ name = "Goal" }))
+	local item = s.find({ text = "Farm bosses" }, s.find({ name = "List" }))
+	s.click(s.tree.get(item, "Parent").Parent)
+	assert(ctx.store:get("FarmGoal") == "boss" and not ctx.goals:running(), "choosing")
+	s.click(s.find({ name = "Main" }))
+	assert(ctx.goals:running(), "start")
+	s.advance(3)
+	s.click(s.find({ name = "Main" }))
+	assert(not ctx.goals:running(), "pause")
+	ctx.window:go("Travel")
+	s.advance(1)
+	ctx.window.ctx:press("TravelRefresh")
+	ctx.window.ctx:press("TravelGo")
+	s.advance(1)
+	ctx.window.ctx:press("TravelStop")
+	s.advance(1)
+	for _, row in ctx.window.ctx.model.settings.entries do
+		assert(ctx.window.ctx.model.byId[row.id], row.id .. " is not in the window")
+	end
+	for id, row in ctx.window.ctx.model.byId do
+		assert(row.type ~= "action" or ctx.window.ctx.handlers[id], id .. " does nothing")
+		assert(row.type ~= "info" or ctx.window.ctx.infos[id] ~= nil, id .. " says nothing")
+	end
+	clean(s, "window")
+end)
+
+-- Curse 60 in a perma death slot, with the yen: only the consent is missing
+local function readyToReroll()
+	local s = booted()
+	for name, value in { Level = 60, LifeMode = "perma", Lives = 3, Yen = 300000, Reincarnations = 0 } do
+		s.attribute(name, value)
+	end
+	s.toggle("FarmReroll", true)
+	s.advance(20)
+	return s
+end
+local function health(s): number
+	return s.tree.get(s.world.humanoid, "Health")
+end
+test("reroll: without consent no life is ended and nothing is chosen at Tengen", function()
+	local s = readyToReroll()
+	assert(s.ctx().goals:running(), "the goal does not run")
+	local told = s.ctx().status:report()
+	assert(told.state == "attention" and string.find(told.headline, "Turn on Reincarnate at 60", 1, true), told.headline)
+	s.fromServer("Tengen", "Life", { Reincarnate = "open" })
+	s.advance(40)
+	assert(health(s) > 0, "the life was ended")
+	assert(#s.called("DeathCard") == 0 and #s.called("Tengen", "Choose") == 0, "chose to be reborn")
+	clean(s, "reroll")
+end)
+test("reroll: with consent the life ends, and Pause still stops the choice", function()
+	local s = readyToReroll()
+	s.option("FarmRerollReincarnate", true)
+	s.advance(3)
+	assert(health(s) == 0, "the life goes on: " .. s.ctx().RerollFarm.status)
+	s.fromServer("Tengen", "Life", { Reincarnate = "open" })
+	s.toggle("FarmReroll", false)
+	s.advance(10)
+	assert(#s.called("Tengen", "Choose") == 0, "chose after Pause")
+
+	s = readyToReroll()
+	s.option("FarmRerollReincarnate", true)
+	s.advance(3)
+	s.fromServer("Tengen", "Life", { Reincarnate = "open" })
+	s.advance(10)
+	assert(#s.called("Tengen", "Choose") == 1, "did not choose")
+end)
+test("reroll: consent alone does nothing under another goal", function()
+	local s = booted()
+	for name, value in { Level = 60, LifeMode = "perma", Lives = 3, Yen = 300000 } do
+		s.attribute(name, value)
+	end
+	s.option("FarmRerollReincarnate", true)
+	s.toggle("FarmAutoClanQuests", true)
+	s.advance(20)
+	assert(health(s) > 0 and #s.called("DeathCard") == 0, "the life was ended")
+end)
+test("reroll: holds Mei Mei and stat points while it needs them, then gives the player's back", function()
+	local s = booted()
+	local ctx = s.ctx()
+	s.attribute("Level", 56)
+	s.attribute("LifeMode", "perma")
+	s.attribute("Lives", 3)
+	s.toggle("FarmReroll", true)
+	s.advance(3)
+	assert(ctx.S.farm.bossTargets["Mei Mei"] and not ctx.S.farm.bossTargets.Jogo, "bosses")
+	assert(ctx.S.farm.autoStats and ctx.S.farm.rerollFarm, "stat points")
+	assert(ctx.window.ctx.status.held.FarmBossTargets, "the window does not say it is held")
+	assert(ctx.store:get("FarmAutoStats") == false and ctx.store:get("FarmBossTargets").jogo, "saved over the player's choice")
+	s.toggle("FarmReroll", false)
+	s.advance(3)
+	assert(ctx.S.farm.bossTargets.Jogo and not ctx.S.farm.bossTargets["Mei Mei"], "bosses after")
+	assert(not ctx.S.farm.autoStats and not ctx.S.farm.rerollFarm, "stat points after")
+	clean(s, "reroll")
+end)
+test("closing the window stops everything and leaves nothing", function()
+	local s = booted()
+	local ctx = s.ctx()
+	everything(s, true)
+	s.advance(3)
+	s.click(s.find({ name = "Close" }))
+	assert(not ctx.Unloaded, "closed without asking")
+	s.click(s.find({ text = "Close" }, s.find({ name = "Question" })))
+	s.advance(10)
+	assert(ctx.Unloaded and s.world.store.genv.KyubiHubUnload == nil, "still runs")
+	noLeftovers(s)
 end)
 
 print(string.format("boot_spec: %d passed, %d failed, %d known bugs (bundle of %d bytes)", passed, failed, known, Scenario.sourceBytes))

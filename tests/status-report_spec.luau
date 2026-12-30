@@ -51,6 +51,41 @@ test("each state of the goals has its state in the panel", function()
 	end
 end)
 
+test("the player is called only when nothing else can run", function()
+	local raw = Report.build(input({ state = "blocked", needs = "Your order is empty" }))
+	eq(raw.state, "attention")
+	eq(raw.headline, "Your order is empty")
+	eq(Report.build(input({ needs = "Curse 60" })).state, "working", "a raid is finished first")
+	eq(Report.build(input({ needs = "Curse 60", running = false })).state, "ready")
+end)
+
+test("progress, counts, steps and held settings reach the panel, and a change in them is told", function()
+	local given, told = input({ session = { { label = "Jobs done", text = "1" } } }), 0
+	local reporter = Report.new(function()
+		return given
+	end, function()
+		return 0
+	end)
+	reporter:onChange(function()
+		told += 1
+	end)
+	reporter:step()
+	eq(told, 1, "nothing new")
+	given = input({
+		session = { { label = "Jobs done", text = "2" } },
+		progress = { label = "Until it stops", value = 30, max = 60, text = "Level 30 of 60" },
+		steps = { { text = "3 stat points to spend" } },
+		held = { FarmRaidArena = "Reroll sets this while it runs" },
+	})
+	reporter:step()
+	eq(told, 2, "a count")
+	local panel = Panel.fill(reporter:report())
+	eq(panel.session[1].text, "2")
+	eq(panel.progress.ratio, 0.5)
+	eq(panel.steps[1].text, "3 stat points to spend")
+	eq(panel.held.FarmRaidArena, "Reroll sets this while it runs")
+end)
+
 test("a report says what, why and what follows", function()
 	local raw = Report.build(input({ note = "Raids: no key" }))
 	eq(raw.headline, "Fighting Jogo")

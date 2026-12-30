@@ -261,10 +261,10 @@ return function(ctx)
 		hideAllQuestVisuals()
 		hideAllEspVisuals()
 		-- pairs, not ipairs: any of these may not exist yet, and ipairs stops at the first nil.
-		for _, g in pairs({ scene.cursorGui, scene.hudGui, scene.questGui, scene.questWorldFolder, scene.espGui, chamsFolder }) do
+		for _, g in pairs({ scene.hudGui, scene.questGui, scene.questWorldFolder, scene.espGui, chamsFolder }) do
 			pcall(function() g:Destroy() end)
 		end
-		scene.cursorGui, scene.hudGui, scene.questGui, scene.questWorldFolder, scene.espGui, chamsFolder = nil, nil, nil, nil, nil, nil
+		scene.hudGui, scene.questGui, scene.questWorldFolder, scene.espGui, chamsFolder = nil, nil, nil, nil, nil
 	end)
 
 	local function myMissionRunId()

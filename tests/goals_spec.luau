@@ -45,6 +45,9 @@ local function setup(settings)
 				return world.committed == id
 			end
 		end
+		function one:newRun()
+			world.newRuns = (world.newRuns or 0) + 1
+		end
 		function one:start()
 			world.started = id
 		end
@@ -70,6 +73,9 @@ local function setup(settings)
 			end
 		end
 		if id == "jobs" then
+			function one:playing()
+				return world.committed == id and not world.ringing
+			end
 			function one:answer()
 				world.answered = true
 			end
@@ -197,6 +203,38 @@ test("a limit reached in a raid ends after it", function()
 	eq(world.goals:running(), false)
 end)
 
+test("the minutes start over with a new goal", function()
+	local world = setup({ FarmGoal = "raid", FarmStopMinutes = 1 })
+	world.goals:start()
+	world.run(40)
+	world.settings.FarmGoal = "boss"
+	eq(world.run(40).state, "running")
+	eq(world.run(25).text, "Finished: 1 minutes are over")
+end)
+
+test("the status carries what only the player can solve, when the plan meets it", function()
+	local world = setup({ FarmGoal = "job", FarmAutoVouch = false })
+	local need = { kind = "vouch", text = "Needs a vouch" }
+	world.list[1].needs = function()
+		return need
+	end
+	world.goals:start()
+	eq(world.run(0.2).needs, need, "jobs need the phone")
+	need = { kind = "assessment", text = "Take it" }
+	eq(world.run(0.2).needs, nil, "not what the goal is about")
+	world.settings.FarmGoal = "grade"
+	eq(world.run(0.2).needs, need)
+	world.settings.FarmGoal = "boss"
+	eq(world.run(0.2).needs, nil)
+	world.list[5].needs = function()
+		return { kind = "level", text = "Ton Room needs level 40" }
+	end
+	world.settings.FarmGoal = "raid"
+	eq(world.run(0.2).needs.kind, "level")
+	world.goals:stop()
+	eq(world.goals:status().needs, nil)
+end)
+
 test("raids do not starve the entry below", function()
 	local world = setup({ FarmGoal = "custom", FarmQueue = { "raid", "boss" }, FarmQueueOn = { raid = true, boss = true } })
 	world.goals:start()
@@ -231,6 +269,35 @@ test("nothing to run: says why and fights back", function()
 	eq(world.run(0.2).text, "Your order is empty. Turn on an activity in it")
 	world.attacker = true
 	eq(world.run(0.2).text, "Fighting back")
+end)
+
+test("with nothing to run the text names the goal's own entry, not a helper beside it", function()
+	local world = setup({ FarmGoal = "job" })
+	world.ready.vouch, world.ready.stats, world.ready.jobs = false, false, false
+	world.goals:start()
+	local text = world.run(0.2).text
+	eq(string.find(text, "Get vouched", 1, true), nil, text)
+	eq(string.sub(text, 1, 8), "Waiting:", text)
+end)
+
+test("a call outside the plan does not stop the goal, the job itself does", function()
+	local world = setup({ FarmGoal = "boss" })
+	world.goals:start()
+	world.run(1)
+	world.committed, world.ringing = "jobs", true
+	eq(world.run(1).activity, "boss")
+	world.ringing = false
+	eq(world.run(1).state, "blocked")
+end)
+
+test("a goal changed midway starts with clean records", function()
+	local world = setup({ FarmGoal = "job" })
+	world.goals:start()
+	world.run(1)
+	local before = world.newRuns
+	world.settings.FarmGoal = "raid"
+	world.run(1)
+	eq(world.newRuns, before * 2)
 end)
 
 test("two activities with one id are refused", function()

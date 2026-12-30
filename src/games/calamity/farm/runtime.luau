@@ -91,14 +91,8 @@ return function(ctx)
 	end
 	InstaKill.reset = resetInstaKillState
 
-	-- Does any goal run? The old menu's switches start one each (adapters/goal-settings).
 	local function isFarmRunning()
-		if ctx.store then return ctx.goals ~= nil and ctx.goals:running() end
-		return (S.farm.enabled == true)
-			or (S.farm.autoBoss == true)
-			or (S.farm.autoRaid == true)
-			or (S.farm.autoPhoneJobs == true)
-			or (S.farm.autoClanQuests == true)
+		return ctx.goals ~= nil and ctx.goals:running()
 	end
 	Automation.isFarmRunning = isFarmRunning
 

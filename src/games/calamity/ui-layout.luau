@@ -7,8 +7,6 @@ local GoalPlan = require("./goal-plan")
 
 return table.freeze({
 	goal = "FarmGoal",
-	hidden = { "reroll" }, -- no service runs it yet
-	unplaced = { "FarmRerollReincarnate" }, -- goes with it
 	order = "FarmQueue",
 	on = "FarmQueueOn",
 	plan = GoalPlan.plan,
@@ -75,6 +73,13 @@ return table.freeze({
 		},
 		{
 			group = "Farm",
+			name = "Reroll",
+			goal = "reroll",
+			left = { { "Reroll", "RerollNow", "FarmRerollReincarnate" } },
+			right = { { "What it does", "*plan:reroll" } },
+		},
+		{
+			group = "Farm",
 			name = "Custom order",
 			goal = "custom",
 			left = { { "Your order", "*order" } },
@@ -131,7 +136,7 @@ return table.freeze({
 		{
 			group = "World",
 			name = "Travel",
-			left = { { "Go somewhere", "MoveTravelTarget", "TravelGo", "TravelStop", "TravelRefresh" } },
+			left = { { "Go somewhere", "MoveTravelTarget", "TravelNow", "TravelGo", "TravelStop", "TravelRefresh" } },
 			right = { { "How you travel", "MoveTravelMode", "MoveTravelSpeed" }, { "Shrines", "UnlockShrines" } },
 		},
 		{
@@ -168,6 +173,12 @@ return table.freeze({
 			left = { { "This menu", "UiHideKey", "UiPauseKey", "UiScale", "UiReduceMotion", "UiHideName" } },
 			right = { { "Performance", "PerfLowPower", "PerfFpsCap" } },
 		},
+		{
+			group = "Settings",
+			name = "Debug",
+			left = { { "Live log", "LogShow", "LogLines" } },
+			right = { { "Recorder", "LogRecord", "LogState" }, { "Share", "LogExport", "LogClear" } },
+		},
 
 		{
 			name = "Info",
@@ -182,6 +193,7 @@ return table.freeze({
 		{ type = "info", id = "JobNow", label = "Current job" },
 		{ type = "info", id = "GradeNow", label = "Your grade" },
 		{ type = "info", id = "RaidNow", label = "Current raid" },
+		{ type = "info", id = "RerollNow", label = "This life" },
 		{ type = "info", id = "StatPoints", label = "Unspent points" },
 		{ type = "info", id = "BuildSummary", label = "How you fight" },
 		{ type = "info", id = "InstaKillNow", label = "Last use" },
@@ -236,6 +248,7 @@ return table.freeze({
 			desc = "Visits every shrine you have not found, so you can travel to them in the game. About 35 seconds each.",
 			button = "Start",
 		},
+		{ type = "info", id = "TravelNow", label = "Current trip" },
 		{ type = "info", id = "QuestNow", label = "Pointing to" },
 		{ type = "info", id = "StaffNow", label = "Mods in this server" },
 		{
@@ -245,6 +258,23 @@ return table.freeze({
 			desc = "Leaves this server and joins another public one.",
 			button = "Switch",
 			confirm = "Leave this server?",
+		},
+		{ type = "info", id = "LogLines", label = "Newest lines" },
+		{ type = "info", id = "LogState", label = "Now" },
+		{
+			type = "action",
+			id = "LogExport",
+			label = "Export the log",
+			desc = "Saves one text file and copies it. Names and ids are removed, and nothing is sent.",
+			button = "Export",
+		},
+		{
+			type = "action",
+			id = "LogClear",
+			label = "Clear the log",
+			desc = "Empties the memory and deletes every saved log and export.",
+			button = "Clear",
+			confirm = "Delete every debug log?",
 		},
 	},
 

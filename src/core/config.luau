@@ -10,8 +10,6 @@ return function(hub)
         Version = { Tweaks = 890 },
         ReloadFile = "KyubiHub.lua", -- executor workspace file the hub reloads from after a teleport (see hub.findReloadLoader)
         PanicKey = Enum.KeyCode.End,
-        ToggleKey = Enum.KeyCode.RightShift,
-        BackupToggleKey = Enum.KeyCode.Insert,
     }
 
     local LocalPlayer = Players.LocalPlayer

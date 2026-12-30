@@ -4,6 +4,7 @@
 -- rang while paused, or a job lost to a disconnect all land in the right state.
 
 local AFTER_JOB = 1.8 -- seconds after a job before clocking in (3.4)
+local CLOCK_IN_MAX = 28 -- seconds without an answer: the phone adapter sends four requests in that time
 
 export type Record = {
 	done: number, -- jobs finished this run, won or not
@@ -24,6 +25,7 @@ export type Facts = {
 	complete: boolean,
 	inJob: boolean,
 	car: boolean,
+	carAside: boolean?, -- there is no way to it: left alone for a while
 	talking: boolean, -- a job talk is open
 	verb: string?, -- from job-target, for the target in hand
 	prepared: boolean, -- readiness said go
@@ -78,7 +80,7 @@ function JobFlow.position(facts: Facts): string?
 			return "Leave"
 		end
 		return "Objective"
-	elseif facts.car then
+	elseif facts.car and not facts.carAside then
 		return "Board"
 	elseif facts.call == "ringing" or facts.call == "talking" then
 		return "Answer"
@@ -101,6 +103,8 @@ function JobFlow.ready(facts: Facts): (boolean, string?)
 		return true, nil
 	elseif facts.inRaid then
 		return false, "In a raid. Calls are ignored"
+	elseif facts.carAside then
+		return false, "The car for the job can't be reached"
 	elseif facts.route and facts.route ~= "school" then
 		-- Freelancers have no phone jobs, and a curse user's jobs come from Kagemura
 		return false, `Phone jobs are automatic only for a school, and your route is {facts.route}`
@@ -123,7 +127,7 @@ function JobFlow.derive(state: string, facts: Facts): string?
 	return if state == "WaitCall" and facts.phone == "waiting" then nil else "Check"
 end
 
-function JobFlow.next(state: string, facts: Facts, _elapsed: number): (string?, string?)
+function JobFlow.next(state: string, facts: Facts, elapsed: number): (string?, string?)
 	local position = JobFlow.position(facts)
 	if position then
 		return position, if position ~= state then "the game moved on" else nil
@@ -147,8 +151,12 @@ function JobFlow.next(state: string, facts: Facts, _elapsed: number): (string?, 
 		elseif facts.sinceJob >= AFTER_JOB then
 			return "ClockIn", "ready"
 		end
-	elseif state == "ClockIn" and facts.phone == "waiting" then
-		return "WaitCall", "clocked in"
+	elseif state == "ClockIn" then
+		if facts.phone == "waiting" then
+			return "WaitCall", "clocked in"
+		elseif elapsed >= CLOCK_IN_MAX then
+			return "Retry", if facts.note ~= "" then facts.note else "clocking in got no answer"
+		end
 	end
 	return nil, nil
 end

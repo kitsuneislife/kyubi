@@ -269,6 +269,14 @@ test("clocks in, waits, rides, comes back and starts over", function()
 	eq(world.status.state, "ClockIn")
 end)
 
+test("a phone that never clocks in is set aside after one try, with its reason", function()
+	local world = setup()
+	world.run(33)
+	eq(world.status.phase, "setAside")
+	eq(world.status.why, "clocking in got no answer")
+	eq(world.status.secondsLeft, 300)
+end)
+
 test("fights back while waiting for a call", function()
 	local world = setup()
 	world.phone = "waiting"
@@ -279,6 +287,33 @@ test("fights back while waiting for a call", function()
 	world.run(1)
 	eq(world.did.defend >= 9, true, "fought back")
 	eq(world.status.state, "WaitCall", "and still takes the call")
+end)
+
+test("a car that cannot be reached gives the turn away, and the next car is tried", function()
+	local world = setup()
+	world.job.car = { at = point(100, 0, 0) }
+	world.run(0.5)
+	eq(world.auto:committed(), true)
+	world.travel = function()
+		return "aside"
+	end
+	world.run(0.3)
+	eq(world.auto:committed(), false, "holds the farm")
+	local ok, reason = world.auto:ready()
+	eq(ok, false)
+	eq(reason, "The car for the job can't be reached")
+	world.travel = nil
+	world.run(125)
+	eq(world.auto:committed(), true, "never tried again")
+	world.travel = function()
+		return "aside"
+	end
+	world.run(0.3)
+	world.job.car = nil
+	world.run(0.1)
+	world.job.car = { at = point(50, 0, 0) }
+	world.run(0.1)
+	eq(world.auto:committed(), true, "another car")
 end)
 
 test("a wait lets the next entry work, a ringing phone does not", function()

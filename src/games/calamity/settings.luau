@@ -237,12 +237,12 @@ add({
 	{
 		id = "FarmRaidRuns",
 		type = "number",
-		default = 1,
+		default = 0,
 		min = 0,
 		max = 20,
 		step = 1,
 		label = "Raids to run",
-		desc = "Stops after this many raids. 0 means no limit.",
+		desc = "Stops after this many raids. 0 means no limit, or one raid per turn in your own order.",
 		shownFor = FOR_RAIDS,
 	},
 	{
@@ -261,9 +261,10 @@ add({
 		type = "toggle",
 		default = false,
 		label = "Reincarnate at 60",
-		desc = "At Curse 60 with 250,000 yen saved, starts over at level 1. You keep yen and items.",
+		desc = "At Curse 60 with 250,000 yen saved, Reroll ends every life left and starts over at level 1. "
+			.. "Off: no life is ended. It turns off each time the script starts.",
 		shownFor = { goal("reroll") },
-		risk = "Can't be undone. It uses up every life, and you lose your level and skill tree.",
+		risk = "Can't be undone. It uses up every life, and you lose your level and skill tree. You keep yen and items.",
 	},
 })
 
@@ -1035,6 +1036,39 @@ add({
 		default = false,
 		label = "No animations",
 		desc = "Colours change at once.",
+	},
+	{
+		id = "LogRecord",
+		type = "choice",
+		default = "normal",
+		label = "What to record",
+		desc = "Stays on this computer. Helps to find out why something went wrong.",
+		options = {
+			option(Schema.OFF, "Off"),
+			option("errors", "Problems only"),
+			option("normal", "Normal", nil, "Every decision in memory, the main ones on disk."),
+			option("everything", "Everything", nil, "Every decision on disk too."),
+		},
+	},
+	{
+		id = "LogShow",
+		type = "choice",
+		default = "all",
+		label = "Lines to show",
+		desc = "Which lines you see here. The export has all of them.",
+		options = {
+			option("all", "All lines"),
+			option("problems", "Problems"),
+			option("goal", "Goal"),
+			option("combat", "Combat"),
+			option("move", "Movement"),
+			option("job", "Jobs"),
+			option("raid", "Raids"),
+			option("grade", "Grade"),
+			option("settings", "Settings"),
+			option("ui", "Messages"),
+			option("script", "Script"),
+		},
 	},
 })
 

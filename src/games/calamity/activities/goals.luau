@@ -10,6 +10,7 @@ local Queue = require("../../../core/queue")
 
 local LEGACY_AGAIN = 5 -- seconds before an activity that had nothing to do is asked again (design)
 local DONE_AGAIN = 5
+local HELPERS: { [string]: boolean } = { vouch = true, stats = true, assess = true } -- run beside the goal itself
 local MAX_TURN = 300 -- seconds another entry may keep the raids waiting for their turn (design)
 
 -- Every method takes the activity itself first.
@@ -37,7 +38,9 @@ export type Services = {
 	onError: ((id: string, err: any) -> ())?,
 }
 
-export type Status = { state: string, text: string, activity: string?, note: string, shown: boolean }
+-- What only the player can solve; the farm may go on with something else meanwhile.
+export type Need = { kind: "vouch" | "assessment" | "level", text: string }
+export type Status = { state: string, text: string, activity: string?, note: string, shown: boolean, needs: Need? }
 
 local Goals = {}
 Goals.__index = Goals
@@ -96,6 +99,7 @@ function Goals.new(services: Services): Goals
 		table.insert(entries, {
 			id = activity.id,
 			name = activity.name,
+			helper = HELPERS[activity.id],
 			enabled = function()
 				return self._enabled[activity.id] == true
 			end,
@@ -182,7 +186,14 @@ function Goals._limit(self: Goals): string?
 end
 
 function Goals._replan(self: Goals)
-	self._goal = self._s.get("FarmGoal")
+	local goal = self._s.get("FarmGoal")
+	if goal ~= self._goal then -- a goal chosen midway starts with clean records, as Start does
+		self._goal = goal
+		self._startedAt = self._s.clock()
+		for _, activity in self._s.activities do
+			ask(activity, "newRun")
+		end
+	end
 	local active = self._active
 	local wanted = active ~= nil and self._enabled[active] == true
 	local plan = GoalArguments.resolve(self._s.get, self._s.reroll)
@@ -303,9 +314,15 @@ end
 
 -- Once per frame, after hands.update.
 function Goals.step(self: Goals, dt: number)
-	if not self._running then
-		return
+	if self._running then
+		self:_run(dt)
 	end
+	if self._running then
+		self._status.needs = self:_needs()
+	end
+end
+
+function Goals._run(self: Goals, dt: number)
 	local now = self._s.clock()
 	for _, activity in self._s.activities do
 		ask(activity, "refresh", now, dt)
@@ -338,6 +355,10 @@ function Goals.step(self: Goals, dt: number)
 		self._byId.raid:setArguments(self._plan.arguments.raid)
 	end
 
+	-- a call nobody asked for may ring: only the job itself takes the character
+	if committed == "jobs" and not self._enabled.jobs and self._finish ~= "jobs" and not jobs:playing() then
+		committed = nil
+	end
 	if committed then
 		if self._finish == committed or self._enabled[committed] then
 			self:_runAlone(committed, dt, if self._enabled[committed] then "running" else "finishing", "")
@@ -368,6 +389,15 @@ end
 
 function Goals.status(self: Goals): Status
 	return self._status
+end
+
+-- The vouch activity speaks for the promotion, also with its own switch off.
+function Goals._needs(self: Goals): Need?
+	local promotion: Need? = ask(self._byId.vouch, "needs")
+	if promotion and (self._goal == "grade" or (promotion.kind == "vouch" and self._enabled.jobs)) then
+		return promotion
+	end
+	return if self._enabled.raid then ask(self._byId.raid, "needs") else nil
 end
 
 return Goals
