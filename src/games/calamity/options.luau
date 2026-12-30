@@ -1268,20 +1268,18 @@ return function(ctx)
 				})
 
 				gbSafe:AddToggle("UiAutoReexec", {
-					Text    = "Auto Reload on Teleport",
+					Text    = "Resume After Switch Server",
 					Default = S.ui.autoReexec,
-					Tooltip = "Reloads Fluffy with your settings when switching servers or entering Ranked. Always on for raids.",
-					Callback = function(v)
-						S.ui.autoReexec = v
-						if v and type(ctx.setupAutoReexec) == "function" then
-							ctx.setupAutoReexec()
-						end
-					end,
+					Tooltip = "Your farm carries on in the new server. Raids always do.",
+					Callback = function(v) S.ui.autoReexec = v end,
 				})
 
 				gbSafe:AddButton({
 					Text = "Switch Server",
-					Func = function() Guards.serverHop() end,
+					Func = function()
+						ctx.lastServerSwitchAt = os.clock()
+						Guards.serverHop()
+					end,
 				})
 
 				gbSafe:AddDivider("Server Status")
@@ -1346,19 +1344,13 @@ return function(ctx)
 						SaveManager:BuildConfigSection(subAppear, "folder-cog")
 						-- Every activity is still off here, so no loop has acted on a default yet
 						SaveManager:LoadAutoloadConfig()
-						-- Fresh start on every execute, except right after a teleport
-						if getgenv().__FluffyResume then
-							getgenv().__FluffyResume = nil
-							SaveManager:Load("Teleport")
-						end
 					end)
 				end
 			end)
 
 			applyHideName(S.ui.hideName)
-			if type(ctx.setupAutoReexec) == "function" then
-				ctx.setupAutoReexec()
-			end
+			ctx.resumeActivities()
+			ctx.watchTeleports()
 
 			-- ====================================================================
 			-- LIVE UI HEARTBEAT

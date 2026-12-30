@@ -64,7 +64,7 @@ return function(hub)
     -- Reload after ANY teleport, whatever feature is on. Before, the hub queued its reload only inside one feature (when a teleport started), the Mentor fight and the Universal tab,
     -- so Money Grind and the rest never came back after a teleport. The queued script has the same shape as the test that worked on Delta (DeltaReloadTest.lua):
     -- wait for the game, then the hub's own reload loader (getgenv().KyubiHubReloadUrl, set by the loader line, or the saved file). It is queued when a teleport starts, and not while a feature with its own resume payload is on.
-    -- Skipped when an armed KyubiLoader exists (it re-runs the hub itself) or getgenv().KyubiNoAutoReload is set. The payload shares the KyubiPayloadJob guard with the Mentor payload.
+    -- Skipped when src/loader.luau started the hub (getgenv().KyubiLoaded; it re-runs the hub itself) or getgenv().KyubiNoAutoReload is set. The payload shares the KyubiPayloadJob guard with the Mentor payload.
     ;(function()
         local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
         if not q then return end
@@ -75,7 +75,8 @@ return function(hub)
         local function arm()
             if os.clock() - lastQ < 3 then return end
             local okG, genv = pcall(getgenv)
-            if okG and genv and (genv.KyubiLoaderActive or genv.KyubiNoAutoReload) then rnote("not queued: a loader or KyubiNoAutoReload flag is set") return end
+            if okG and genv and genv.KyubiLoaded then return end -- the loader queued itself
+            if okG and genv and genv.KyubiNoAutoReload then rnote("not queued: the KyubiNoAutoReload flag is set") return end
             local loader, whyL = hub.findReloadLoader()
             if not loader then rnote("not queued: " .. tostring(whyL)) return end
             lastQ = os.clock()
@@ -116,7 +117,7 @@ return function(hub)
             for attempt = 1, 6 do
                 task.wait(attempt == 1 and 5 or 20)
                 if not hub.Alive then return end
-                if genv.KyubiNoAutoReload then return end
+                if genv.KyubiLoaded or genv.KyubiNoAutoReload then return end
                 local loader = hub.findReloadLoader()
                 if loader then
                     local guard = "repeat task.wait() until game:IsLoaded()\nlocal t0 = os.clock()\nwhile os.clock() - t0 < 8 do\n    local okH, g = pcall(getgenv)\n    if okH and g and g.KyubiHubJobId == game.JobId and g.KyubiHubUnload then return end\n    task.wait(0.5)\nend\n"

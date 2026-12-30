@@ -1,8 +1,10 @@
 -- Connections, notifications, ping and unload.
 return function(ctx)
 	local hub = ctx.hub
+	local HttpService = game:GetService("HttpService")
 	local RunService = game:GetService("RunService")
 	local Stats = game:GetService("Stats")
+	local ResumeRecord = require("./resume-record")
 	local warn = hub.warn
 	local ENV = ctx.ENV
 	local EPOCH = ctx.EPOCH
@@ -216,21 +218,58 @@ return function(ctx)
 		end)
 	end
 
-	local autoReexecQueued = false
-	ctx.reloadCode = 'if isfile and isfile("Calamity.lua") then loadstring(readfile("Calamity.lua"))() else warn("[Fluffy Calamity] Auto re-execute needs Calamity.lua in the executor workspace folder") end'
-	function ctx.setupAutoReexec()
-		if autoReexecQueued then return end
-		local qot = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
-		if type(qot) ~= "function" then return end
-		autoReexecQueued = true
-		local queued = false
-		regConn(LocalPlayer.OnTeleport:Connect(function()
-			-- A raid runs on its own server, so Auto Raid needs the hub there too
-			if not S.ui.autoReexec and not S.farm.autoRaid and not S.farm.rerollFarm then return end
-			pcall(function() ctx.SaveManager:Save("Teleport") end)
-			if queued then return end -- this event fires several times per teleport
-			queued = pcall(qot, "getgenv().__FluffyResume = true pcall(function() " .. ctx.reloadCode .. " end)")
+	-- Restarting the script in the next server is the loader's work (src/core/reload when it runs without
+	-- one). Here is only the note of what was running, one file per account.
+	local RESUME_FILE = "KyubiResume-" .. LocalPlayer.UserId .. ".json"
+	local OWN_TELEPORT_WINDOW = 30 -- seconds from our request to the teleport starting [design]
+	ctx.lastServerSwitchAt = 0
+
+	-- A raid runs on its own server: getting there and back is ours while a farm is on
+	local function isOwnTeleport()
+		if ctx.StaffPaused then return false end
+		if LocalPlayer:GetAttribute("InRaid") ~= nil then return true end
+		local function recent(at) return at > 0 and os.clock() - at <= OWN_TELEPORT_WINDOW end
+		return recent((ctx.farm and ctx.farm.lastRaidStartAt) or 0)
+			or (S.ui.autoReexec == true and recent(ctx.lastServerSwitchAt))
+	end
+
+	function ctx.watchTeleports()
+		regConn(LocalPlayer.OnTeleport:Connect(function(state)
+			pcall(function()
+				local record = nil
+				if state ~= Enum.TeleportState.Failed and isOwnTeleport() then
+					record = ResumeRecord.build(function(id)
+						local toggle = ctx.Toggles[id]
+						return toggle ~= nil and toggle.Value == true
+					end, game.JobId, os.time())
+				end
+				if record then
+					writefile(RESUME_FILE, HttpService:JSONEncode(record))
+				elseif isfile(RESUME_FILE) then
+					delfile(RESUME_FILE)
+				end
+			end)
 		end))
+	end
+
+	-- Switches on what our own teleport interrupted, once
+	function ctx.resumeActivities()
+		local ok, record = pcall(function()
+			if not isfile(RESUME_FILE) then return nil end
+			local text = readfile(RESUME_FILE)
+			delfile(RESUME_FILE)
+			return HttpService:JSONDecode(text)
+		end)
+		if not ok then return end
+		local activities = ResumeRecord.accept(record, game.JobId, os.time())
+		if #activities == 0 then return end
+		ctx.Library:WithoutSaving(function()
+			for _, id in ipairs(activities) do
+				local toggle = ctx.Toggles[id]
+				if toggle then toggle:SetValue(true) end
+			end
+		end)
+		ctx.notify("Kyubi", "Carrying on after the teleport.", 6)
 	end
 
 	function ctx.Unload(opts)
