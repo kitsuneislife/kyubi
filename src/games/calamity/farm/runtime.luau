@@ -428,6 +428,7 @@ return function(ctx)
 		resetInstaKillState()
 		Movement.setFarmDriving(false)
 		if farm.stopRecovery then farm.stopRecovery() end
+		if farm.stopFight then farm.stopFight() end
 		farm.engagedTarget = nil
 		farm.activePromptHoldTo = 0
 		if statusMsg then

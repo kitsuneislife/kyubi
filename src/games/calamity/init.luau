@@ -60,6 +60,7 @@ return {
                 require("./farm/targets"),
                 require("./farm/moves"),
                 require("./farm/insta-kill"),
+                require("./farm/fight"),
                 require("./farm/raids"),
                 require("./farm/boss-core"),
                 require("./farm/bosses"),
