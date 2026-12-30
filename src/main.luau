@@ -37,9 +37,9 @@ run({
 })
 
 if stopBefore("settings") then return end
+run({ require("./legacy-ui/settings") })
+if hub.Config.Game == "calamity" then require("./games/calamity/init").start(hub) end
 run({
-    require("./legacy-ui/settings"),
-    require("./games/calamity/init"),
     require("./core/unload"),
     require("./legacy-ui/chrome"),
 })
