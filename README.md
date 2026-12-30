@@ -34,3 +34,8 @@ Settings, set before running the loader:
 |---|---|
 | `getgenv().KyubiBaseUrl = "https://.../"` | download from another base URL (a fork or branch); default `https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/` |
 | `getgenv().KyubiDev = true` | read files from the executor's workspace with `readfile("kyubi/dist/...")` instead of downloading |
+
+
+## Credits
+
+The Calamity code started as a port of Fluffy by bevankeren (https://github.com/bevankeren/linkstart, no license file), and kyubi is rewriting it piece by piece. kyubi itself is free and has no key system.
