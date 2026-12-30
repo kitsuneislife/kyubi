@@ -630,6 +630,37 @@ test("a call is answered while resting, unless too hurt for a job", function()
 	end
 end)
 
+test("a boss that refills for its next phase is not left alone", function()
+	local s, foe = raid()
+	s.advance(3)
+	assert(punches(s) > 3, "did not fight: " .. s.status())
+	s.hurt(foe, 5)
+	s.advance(1)
+	s.hurt(foe, 100)
+	for health = 99, 80, -1 do -- hurt all the time, never below the first phase
+		s.hurt(foe, health)
+		s.advance(1)
+		assert(not s.ctx().farm.targetBlacklist[foe.model], "left alone at " .. health .. ": " .. s.status())
+	end
+	clean(s)
+end)
+
+test("an enemy that heals slowly is still left alone", function()
+	local s, foe = raid()
+	s.advance(3)
+	s.hurt(foe, 50)
+	local left = false
+	for i = 1, 200 do
+		s.hurt(foe, 50 + i * 0.2)
+		s.advance(0.1)
+		left = left or s.ctx().farm.targetBlacklist[foe.model] ~= nil
+	end
+	assert(left, "hit it without end: " .. s.status())
+	clean(s)
+end)
+
+
+
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("combat-scenarios_spec failed", 0)
