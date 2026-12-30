@@ -111,7 +111,7 @@ local STATES: { [string]: Machine.State } = {
 		end,
 		step = function(self: AutoRaid, facts: any, dt: number)
 			local hands, raid = self._s.hands, self._s.raid
-			if self._me.inCombat and hands.defend() then
+			if hands.defend() then -- asked every frame: the first hit only shows against the health before it
 				self._stoodAt = 0
 				self._text = "Fighting back before the raid"
 				return
