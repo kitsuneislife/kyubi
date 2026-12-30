@@ -393,6 +393,20 @@ test("a long frame that ends the lease counts as a pause: derive, then enter", f
 	end
 end)
 
+test("a checkpoint the game put us in does not forgive failures", function()
+	local world, machine = setup(function(def)
+		def.states.Fight.checkpoint = true
+		def.derive = function()
+			return "Fight"
+		end
+	end)
+	world.snap.broken = true
+	machine:start()
+	world.run(22.5)
+	eq(machine:status().phase, "setAside")
+	eq(count(world.log, "enter Fight"), 4)
+end)
+
 print(string.format("state-machine_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("state-machine_spec failed", 0)

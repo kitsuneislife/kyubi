@@ -33,7 +33,7 @@ export type State = {
 	need: { string }?, -- resources; none means it only watches
 	want: { string }?,
 	rung: number?, -- when it differs from the machine's, e.g. a raid in progress
-	checkpoint: boolean?, -- entering it is real progress: forget earlier failures
+	checkpoint: boolean?, -- reaching it through `next` is progress: forget earlier failures
 	enter: ((ctx: any, snapshot: any, lease: Arbiter.Lease?) -> ())?,
 	step: ((ctx: any, snapshot: any, dt: number, lease: Arbiter.Lease?) -> ())?,
 	exit: ((ctx: any, why: string) -> ())?, -- release keys and prompts; must not yield
@@ -195,7 +195,8 @@ function Machine._leave(self: Machine, name: string, wasEntered: boolean, why: s
 	end
 end
 
-function Machine._goto(self: Machine, name: string, reason: string?, snapshot: any): Status
+-- `earned`: `next` chose it from what happened, so a checkpoint counts as progress.
+function Machine._goto(self: Machine, name: string, reason: string?, snapshot: any, earned: boolean?): Status
 	local old, wasEntered = self._state, self._entered
 	local why = if reason and reason ~= "" then reason else "moving on"
 	local target = self._def.states[name]
@@ -211,7 +212,7 @@ function Machine._goto(self: Machine, name: string, reason: string?, snapshot: a
 		self._phase = terminal
 		self._wait = if terminal == "setAside" then SET_ASIDE_SECONDS else 0
 		self._failures = 0
-	elseif target.checkpoint then
+	elseif target.checkpoint and earned then
 		self._failures = 0
 	end
 	local text = self:_resolve(target.text, snapshot) or name
@@ -408,7 +409,7 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 
 	local target, reason = def.next(self._state, snapshot, self._elapsed)
 	if target and target ~= self._state then
-		return self:_goto(target, reason, snapshot)
+		return self:_goto(target, reason, snapshot, true)
 	end
 	local timeout = state.timeout or 0
 	if self._elapsed >= timeout then
