@@ -14,15 +14,12 @@ return function(ctx)
 	local function offer(id, options)
 		if #options == 0 then return end
 		store:setLiveOptions(id, options)
-		local labels = settings.labels(id)
-		local text = table.concat(labels, "\0")
+		local names = {}
+		for index, option in ipairs(options) do names[index] = option.key .. "=" .. option.label end
+		local text = table.concat(names, "\0")
 		if offered[id] == text then return end
 		offered[id] = text
-		local control = ctx.Library.Options[id]
-		if control then
-			pcall(control.SetValues, control, labels)
-			settings.reapply({ id })
-		end
+		settings.reapply({ id }) -- the game code goes by the new names
 	end
 
 	local function bosses()

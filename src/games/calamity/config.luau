@@ -21,7 +21,6 @@ return function(ctx)
 	ctx.Connections = {}
 	ctx.Threads = {}
 	ctx.Cleanups = {}
-	ctx.Toggles = {}
 
 	local S = {
 		version = ctx.Version,
@@ -42,7 +41,7 @@ return function(ctx)
 			pingComp          = true,
 			pingWeight        = 0.92,
 			holdMs            = 195,
-			extraRange        = 2.2,
+			extraRange        = 4.2,
 			range             = 52,
 			-- Clean buyer-friendly target groups
 			parryPlayers      = false, -- PvE script: the user turns it on
@@ -82,23 +81,11 @@ return function(ctx)
 			tweenTarget   = "[Quest] Current Objective",
 		},
 		farm = {
-			enabled            = false, -- Priority Queue Auto Farm (runs Priority 1..5 in order)
-			autoBoss           = false, -- Dedicated Boss Farm toggle (standalone without Priority Queue)
-			autoRaid           = false, -- Dedicated Auto Raid toggle (standalone without Priority Queue)
-			autoPhoneJobs      = false, -- Dedicated Auto Phone Jobs toggle (standalone without Priority Queue)
-			autoClanQuests     = false, -- Dedicated Auto Side Quests toggle (standalone without Priority Queue)
 			lowHpSafe          = false, -- Aerial safe retreat on <25% HP + Bandage (OFF by default, toggleable)
 			autoCore           = true,  -- pick up the boss core after a kill (runs inside every auto farm)
 			instaKill          = false,
 			instaKillThreshold = 85,  -- 5..100% HP threshold (capped <=92% on Bosses to guarantee drop credit)
 			instaKillRange     = 120, -- 15..250m scan radius
-			priority = {
-				"Side Quests",
-				"Phone Jobs",
-				"Boss Farm",
-				"Raids",
-				"Nearby Enemies",
-			},
 			bossTargets = {
 				["Choso"]          = true,
 				["Naoya Zenin"]    = true,
@@ -160,11 +147,9 @@ return function(ctx)
 		perf = {
 			lowPower  = false,
 			fpsCap    = 0,
-			disable3d = false,
 		},
 		ui = {
 			hideName   = false,
-			showIsland = true,
 			autoReexec = false,
 		},
 	}

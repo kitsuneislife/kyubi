@@ -131,7 +131,7 @@ return table.freeze({
 		{
 			group = "World",
 			name = "Travel",
-			left = { { "Go somewhere", "MoveTravelTarget", "TravelGo", "TravelStop", "TravelRefresh" } },
+			left = { { "Go somewhere", "MoveTravelTarget", "TravelNow", "TravelGo", "TravelStop", "TravelRefresh" } },
 			right = { { "How you travel", "MoveTravelMode", "MoveTravelSpeed" }, { "Shrines", "UnlockShrines" } },
 		},
 		{
@@ -236,6 +236,7 @@ return table.freeze({
 			desc = "Visits every shrine you have not found, so you can travel to them in the game. About 35 seconds each.",
 			button = "Start",
 		},
+		{ type = "info", id = "TravelNow", label = "Current trip" },
 		{ type = "info", id = "QuestNow", label = "Pointing to" },
 		{ type = "info", id = "StaffNow", label = "Mods in this server" },
 		{

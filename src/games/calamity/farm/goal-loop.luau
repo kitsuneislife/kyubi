@@ -125,15 +125,7 @@ return function(ctx)
 	local loop = {}
 	ctx.GoalLoop = loop
 
-	-- The old menu has no Start: its switches start and stop the goal. With the store, the menu calls ctx.goals.
-	local known = ctx.setting("FarmGoal")
-	function loop.watch()
-		if ctx.store then return end
-		local goal = ctx.setting("FarmGoal")
-		if goal == known then return end
-		known = goal
-		if goal == "off" then goals:stop("Off") else goals:start() end
-	end
+	function loop.watch() end -- the queue still calls it; ctx.status starts and stops the goals
 
 	-- Our job, for the parts that only ask if there is one
 	function loop.see(now)

@@ -1,7 +1,7 @@
 -- What every feature shares: the error log, the one loop for slow work, and the settings store.
 --
--- ctx.store is the one source of the settings. The old modules read ctx.S and the old menu has controls of its own;
--- ctx.settings keeps both in step with the store, here and nowhere else. A new window needs only ctx.store.
+-- ctx.store is the one source of the settings, and all the window needs. The old modules read ctx.S; ctx.settings
+-- keeps it in step with the store, here and nowhere else.
 local ErrorLog = require("../../core/error-log")
 local Scheduler = require("../../core/scheduler")
 local SettingsStore = require("../../core/settings-store")
@@ -103,50 +103,20 @@ return function(ctx)
 		PerfFpsCap = perf,
 	}
 
-	-- ------------------------------------------------------------------ ctx.S and the old menu
+	-- ------------------------------------------------------------------ ctx.S
 
 	local settings = {}
 	ctx.settings = settings
 	local started = false
-	local refreshing = false
-	local applied = 0
 
 	local function runEffect(id, value)
 		if EFFECTS[id] then ctx.errorLog:run("setting " .. id, EFFECTS[id], value) end
 	end
 
-	local function same(a, b)
-		if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-		for key, on in pairs(a) do if on and not b[key] then return false end end
-		for key, on in pairs(b) do if on and not a[key] then return false end end
-		return true
-	end
-
-	-- Shows a value on an old control without treating it as the player's change
-	local function show(control, value)
-		if not control or same(control.Value, value) then return end
-		refreshing = true
-		pcall(control.SetValue, control, value)
-		refreshing = false
-	end
-
-	local function refreshControl(id)
-		local library = ctx.Library
-		if not library then return end
-		if id == "FarmQueue" or id == "FarmQueueOn" then
-			local priorities = LegacySettings.priorities(store, schema)
-			for index = 1, 5 do show(library.Options["FarmPriority" .. index], priorities[index]) end
-			return
-		end
-		show(library.Toggles[id] or library.Options[id], LegacySettings.controlValue(store, schema, id))
-	end
-
 	local function apply(id)
 		if ctx.Unloading or ctx.Unloaded then return end
-		applied += 1
 		LegacySettings.write(S, store, schema, id)
 		if started then runEffect(id, store:get(id)) end
-		refreshControl(id)
 	end
 
 	for _, entry in ipairs(schema.entries) do
@@ -154,40 +124,9 @@ return function(ctx)
 		store:onChanged(entry.id, function() apply(entry.id) end)
 	end
 
-	-- From an old control. `held`: the script moved it (the reroll plan), so it counts for this run and is not saved.
-	function settings.fromControl(id, value, held)
-		if refreshing or value == nil or ctx.Unloading or ctx.Unloaded then return end
-		local priority = tonumber(string.match(id, "^FarmPriority(%d)$"))
-		if priority then
-			local order, on = LegacySettings.withPriority(store, schema, priority, value)
-			store:set("FarmQueue", order)
-			store:set("FarmQueueOn", on)
-			refreshControl("FarmQueue")
-			return
-		end
-		if not schema.byId[id] then return end
-		if held then
-			LegacySettings.write(S, store, schema, id, value)
-			runEffect(id, value)
-			return
-		end
-		local count = applied
-		store:set(id, LegacySettings.fromControl(store, schema, id, value))
-		-- the same value again still ends what the script had put in its place
-		if applied == count then apply(id) end
-	end
-
 	-- Gives settings that the script had changed for a while their own value back
 	function settings.reapply(ids)
 		for _, id in ipairs(ids) do apply(id) end
-	end
-
-	function settings.labels(id)
-		return LegacySettings.labels(store, schema, id)
-	end
-
-	function settings.controlValue(id)
-		return LegacySettings.controlValue(store, schema, id)
 	end
 
 	-- Called once every module is there: what was saved takes effect
@@ -198,28 +137,5 @@ return function(ctx)
 		end
 		-- the loader has already told that nothing can be saved
 		if report.message and files then ctx.notify("Kyubi", report.message, 10) end
-	end
-
-	-- One old farm switch was pressed. Once the goals run the farm, the switches together choose one.
-	function settings.switchFarm()
-		local goals = ctx.goals
-		if not goals then return end
-		local goal, activities = LegacySettings.goalFor(function(id)
-			local toggle = ctx.Toggles[id]
-			return toggle ~= nil and toggle.Value == true
-		end)
-		if goal == "reroll" then
-			-- its plan has no way into the goals yet, and it must not end a life while nothing levels the character
-			goals:stop("Off")
-			ctx.Toggles.FarmReroll:SetValue(false)
-			ctx.notify("Reroll Farm", "Not available in this version yet.", 8)
-			return
-		elseif not goal then
-			goals:stop("Off")
-			return
-		end
-		if store:set("FarmGoal", goal) ~= goal then return end -- not a goal (yet): start nothing else in its place
-		if activities then store:set("FarmQueueOn", activities) end
-		goals:start()
 	end
 end
