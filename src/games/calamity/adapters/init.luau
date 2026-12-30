@@ -4,6 +4,7 @@ return function(ctx)
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local UserInputService = game:GetService("UserInputService")
+	local Guard = require("../decide/guard")
 	local LocalPlayer = ctx.LocalPlayer
 	local AC_LIMITS = ctx.AC_LIMITS
 	local S = ctx.S
@@ -24,6 +25,7 @@ return function(ctx)
 		Guard = nil,
 		PerfectDodge = nil,
 		WeaponStats = nil,
+		Config = nil,
 		SkillTree = nil,
 		Flow = nil,
 		SafeZone = nil,
@@ -72,6 +74,7 @@ return function(ctx)
 			GameAdapter.Guard            = titanDir and tryRequire(titanDir:FindFirstChild("Guard")) or nil
 			GameAdapter.PerfectDodge     = titanDir and tryRequire(titanDir:FindFirstChild("PerfectDodge")) or nil
 			GameAdapter.WeaponStats      = titanDir and tryRequire(titanDir:FindFirstChild("WeaponStats")) or nil
+			GameAdapter.Config           = titanDir and tryRequire(titanDir:FindFirstChild("Config")) or nil
 			GameAdapter.SkillTree        = titanDir and tryRequire(titanDir:FindFirstChild("SkillTree")) or nil
 			GameAdapter.Flow             = titanDir and tryRequire(titanDir:FindFirstChild("Flow")) or nil
 			GameAdapter.SafeZone         = titanDir and tryRequire(titanDir:FindFirstChild("SafeZone")) or nil
@@ -373,11 +376,30 @@ return function(ctx)
 			}
 		end
 
+		-- A value of a game module, or nil when any step of the path is missing
+		local function readPath(node, ...)
+			for _, key in ipairs({ ... }) do
+				if type(node) ~= "table" then return nil end
+				node = node[key]
+			end
+			return node
+		end
+
 		-- Compute effective Parry & Perfect Parry window for LocalPlayer based on owned SkillTree nodes & Heavenly Restriction
+		local windowsFrom = nil
 		function GameAdapter.getEffectiveParryWindows()
 			local now = os.clock()
-			local baseWin = AC_LIMITS.guard.baseParryWindowSec
-			local perfWin = AC_LIMITS.guard.perfectParryWindowSec
+			local baseWin, perfWin, from = Guard.baseWindows({
+				base = AC_LIMITS.guard.baseParryWindowSec,
+				perfect = AC_LIMITS.guard.perfectParryWindowSec,
+				perfectKnob = readPath(GameAdapter.Guard, "Knobs", "PerfectWindow"),
+				noEnergy = LocalPlayer:GetAttribute("Energy") == "none",
+				heavenlyKnob = readPath(GameAdapter.Config, "Heavenly", "Passives", "Parry"),
+			})
+			if from ~= windowsFrom then
+				windowsFrom = from
+				ctx.hub.print(("[KyubiCalamity] parry window %.2f s, perfect %.2f s (%s)"):format(baseWin, perfWin, from))
+			end
 			local owned = getOwnedSkillNodes()
 			local hasPerfectParry = (owned["def_perfect"] == true)
 
@@ -388,10 +410,6 @@ return function(ctx)
 				if treeParry and treeParry > 0 then
 					baseWin = baseWin * (1 + treeParry)
 				end
-			end
-			-- Heavenly Restriction passive: +25% parry window (Config.Heavenly.Passives.Parry = 0.25)
-			if LocalPlayer:GetAttribute("Energy") == "none" then
-				baseWin = baseWin * (1 + (AC_LIMITS.guard.heavenlyParryBonus or 0.25))
 			end
 			-- Chain Read: 2.0x on NEXT single parry within 10s after a true Perfect Parry (Combat/GuardFX Index=="Perfect")
 			if owned["def_perfect.chain"] == true
