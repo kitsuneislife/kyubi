@@ -1,13 +1,28 @@
 # Kyubi changelog
 
-The Kyubi Discord bot reads the first `## ` entry of this file and posts it, so each update replaces that entry with the new one. This file used to be the comment block at the top of `calamity`; the bot must now read `CHANGELOG.md` instead.
+The Kyubi Discord bot reads the first `## ` entry of this file and posts it, so each update replaces that entry with the new one. It used to be the comment block at the top of `calamity`.
 
 Entry line: `Added|Fixed|Changed|Removed | Game | Feature | what a player notices | free`. The last field is always `free` (Kyubi has no premium tier); it stays so the line keeps its five fields.
 
 Every new feature is listed here and added to the feature list below.
 
-## v8.890 | 2026-12-29 | Calamity: Auto Pick Up Core breaks the seal
-Fixed | Calamity | Auto Pick Up Core | After a boss dies it now triggers the remnant's "Break the seal" prompt instead of only touching the core, so the Curse EXP and grade EXP are collected | free
+## v9.906 | 2026-12-30 | Calamity: Kyubi rebuilt
+Changed | Kyubi | Calamity only | Kyubi now covers Calamity alone. The other games are gone, so this one gets all the work | free
+Changed | Kyubi | Window | New window for PC and phone: choose one goal, press Start, and read what runs now, why, and what comes next | free
+Changed | Kyubi | Always up to date | After a server change Kyubi loads the newest version from GitHub again, never an old copy on your disk | free
+Removed | Kyubi | Data sent out | Kyubi no longer sends your name, user ID or any text to another server. It only downloads itself and its logo from GitHub and reads Roblox's server list | free
+Added | Kyubi | Debug log | Records what the script decided and why, on your computer only. Export it to report a problem; names and ids are taken out | free
+Added | Calamity | Goals | Level up, jobs, grade, raids, bosses, Reroll or your own order: one runs at a time and nothing fights over the character | free
+Changed | Calamity | Auto job | Answers the phone, takes the car, does the job and clocks in, and sets a job aside when it cannot be finished | free
+Added | Calamity | Auto grade up | Gets you vouched and ready for the assessment, then tells you when to take it | free
+Changed | Calamity | Auto raid | Finds the entrance, fights, and goes on to the next raid, with no limit unless you set one | free
+Changed | Calamity | Farm bosses | Picks the boss with a full reward and says why the others wait | free
+Changed | Calamity | Combat | Fights the way your build does: a character without cursed energy uses weapons and fists instead of charging | free
+Changed | Calamity | Stay alive | Leaves a fight it cannot win, rests in a safe place, and stops the farm after three deaths with nothing to heal | free
+Changed | Calamity | Travel | One movement system for the map, jobs, quests and raids; it gives up on places it cannot reach instead of getting stuck | free
+Changed | Calamity | Reroll | Ends a life only with your consent, never inside a raid or a job, and never when it cannot tell if you were reborn | free
+Fixed | Calamity | Failed server change | Tells you why the server change failed and keeps running | free
+Removed | Kyubi | Themes and config profiles | There is one look and one settings file that saves itself. Your old settings are carried over; profile files are ignored | free
 
 ## All features
 

@@ -4,7 +4,7 @@
 
 	local win = UI.window({
 		game = "Calamity",
-		version = "8.890",
+		version = "9.906",
 		settings = schema,                -- core/settings-schema, the one the store was opened with
 		store = store,                    -- core/settings-store
 		layout = layout,                  -- see model.luau
