@@ -44,6 +44,27 @@ local function watch(s, seconds: number, look: () -> ())
 		look()
 	end
 end
+local function inCombat(s, on: boolean)
+	s.world.data.behaviors.InCombat = if on then {} else nil
+end
+-- A move of the character's own on slot 1, which the farm may use
+local function giveMove(s, cost: number)
+	s.world.data.costs["Harness Move"] = { Cast = cost }
+	s.tree.make("Tool", {
+		Name = "Harness Move",
+		["@WeaponClass"] = "Harness",
+		["@HotbarSlot"] = 1,
+		Parent = s.tree.child(s.world.player, "Backpack"),
+	})
+	s.ctx().S.farm.skills["Slot 1"] = true
+end
+local function charges(s, since: number?): number
+	local count = 0
+	for _, call in s.called("VirtualKeys", "Charge", since) do
+		count += if call.args[2] == true then 1 else 0
+	end
+	return count
+end
 local function raid(foeAt)
 	local s = booted()
 	s.toggle("FarmAutoRaid", true)
@@ -115,12 +136,129 @@ test("self-defense finishes the enemy it started on", function()
 	s.advance(1)
 	local foe = s.enemy({ at = s.position() + Vector3.new(6, 0, 0), health = 100 })
 	s.advance(1)
+	inCombat(s, true)
 	myHealth(s, 90)
 	for step = 1, 12 do
 		s.advance(1)
 		s.hurt(foe, 100 - step * 4)
 	end
 	assert(punches(s, now(s) - 3) > 3, "left it at half health: " .. s.status())
+	clean(s)
+end)
+
+test("a fall next to a curse is not its attack", function()
+	local s = booted()
+	s.toggle("FarmAutoBoss", true)
+	s.advance(1)
+	s.enemy({ at = s.position() + Vector3.new(6, 0, 0) })
+	s.advance(1)
+	myHealth(s, 90)
+	s.advance(4)
+	assert(punches(s) == 0, "attacked it")
+	clean(s)
+end)
+
+test("does not charge during a raid", function()
+	local s, foe = raid(Vector3.new(10, 3, 0))
+	s.attribute("CursedEnergy", 5)
+	s.attribute("MaxCursedEnergy", 100)
+	giveMove(s, 20)
+	s.advance(5)
+	assert(punches(s) > 3, "did not fight: " .. s.status())
+	s.hurt(foe, 0)
+	s.remove(foe)
+	s.raidState({ State = "rest" })
+	s.advance(8)
+	assert(charges(s) == 0, "charged in the raid")
+	clean(s)
+end)
+
+test("charges after an unpaid move, also when the maximum is not known", function()
+	local s = booted()
+	s.attribute("MaxCursedEnergy", nil)
+	s.attribute("CursedEnergy", 5)
+	giveMove(s, 20)
+	s.toggle("FarmAutoBoss", true)
+	s.advance(4)
+	assert(charges(s) == 0, "charged for nothing")
+	local foe = s.enemy({ at = s.position() + Vector3.new(6, 0, 0) })
+	s.advance(0.5)
+	inCombat(s, true)
+	myHealth(s, 90)
+	s.advance(3)
+	assert(punches(s) > 3, "did not fight: " .. s.status())
+	inCombat(s, false)
+	s.hurt(foe, 0)
+	s.remove(foe)
+	s.advance(5)
+	assert(charges(s) == 1, "charged " .. charges(s) .. " times: " .. s.status())
+	clean(s)
+end)
+
+test("waits only once in a life for a weapon that never comes", function()
+	local s = booted()
+	s.world.data.noWeapon = true
+	s.toggle("FarmAutoRaid", true)
+	s.startRaid("pit")
+	local foe = s.raidFoe("pit", Vector3.new(6, 3, 0))
+	s.advance(11)
+	assert(punches(s) > 3, "never fought: " .. s.status())
+	s.hurt(foe, 0)
+	s.remove(foe)
+	s.raidFoe("pit", Vector3.new(-6, 3, 0))
+	local second = now(s)
+	s.advance(3)
+	assert(punches(s, second) > 3, "waited again: " .. s.status())
+	clean(s)
+end)
+
+test("a new life tries the skipped moves again", function()
+	local s = raid()
+	s.attribute("CursedEnergy", 100)
+	s.attribute("MaxCursedEnergy", 100)
+	giveMove(s, 5) -- the energy never goes down, so the game refused it
+	s.advance(15)
+	local tried = #s.called("EntityPacket.Input", "Ability")
+	assert(tried == 3, "tried it " .. tried .. " times")
+	s.die()
+	s.advance(2)
+	s.respawn(s.position())
+	local life = now(s)
+	s.advance(10)
+	assert(#s.called("EntityPacket.Input", "Ability", life) > 0, "still skipped: " .. s.status())
+	clean(s)
+end)
+
+local function lowWithNothing(s)
+	inCombat(s, true)
+	s.toggle("FarmLowHpSafe", true)
+	s.advance(2)
+	myHealth(s, 15)
+	s.advance(300)
+end
+test("hides once when nothing heals, and again when something may", function()
+	local s = raid()
+	lowWithNothing(s)
+	for _ = 1, 12 do
+		local from = now(s)
+		s.advance(10)
+		assert(punches(s, from) > 0, "hid again: " .. s.status())
+	end
+	s.tree.setAttr(s.tree.child(s.world.player, "Inventory"), "Bandage", 3)
+	s.advance(2)
+	local from = now(s)
+	s.advance(4)
+	assert(punches(s, from) == 0, "did not go to heal: " .. s.status())
+	clean(s)
+end)
+test("keeps hiding on the last life of a perma slot", function()
+	local s = raid()
+	s.attribute("LifeMode", "perma")
+	s.attribute("Lives", 1)
+	lowWithNothing(s)
+	local from = now(s)
+	s.advance(120)
+	assert(punches(s, from) == 0, "went back with 15% health")
 	clean(s)
 end)
 

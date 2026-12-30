@@ -113,7 +113,7 @@ function Facts.modules(world)
 		Tap = function(name)
 			record("VirtualKeys", "Tap", name)
 			-- [src farm/raids] taps "Weapon" until HasWeapon is true; that the key sets it is [inferred]
-			if name == "Weapon" and world.character then
+			if name == "Weapon" and world.character and not data.noWeapon then
 				world.tree.setAttr(world.character, "HasWeapon", world.tree.attr(world.character, "HasWeapon") ~= true)
 			end
 		end,
@@ -201,6 +201,7 @@ end
 
 function Facts.data()
 	return {
+		noWeapon = false, -- true: the Weapon key does nothing, as may be the case with fists [unverified in game]
 		behaviors = {},
 		cooldowns = {},
 		ownedNodes = {},
