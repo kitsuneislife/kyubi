@@ -118,7 +118,7 @@ end
 local HUB_OUTPUT = false
 local rawPrint = print
 local warn = HUB_OUTPUT and warn or function() end -- same switch as print: nothing from the hub reaches the console unless HUB_OUTPUT is true
-local LOG_FILE = "EggzyHub_log.txt"
+local LOG_FILE = "KyubiHub_log.txt"
 local logBuf = {}
 if isfile and readfile and isfile(LOG_FILE) then
     if HUB_OUTPUT then
@@ -143,7 +143,7 @@ local function print(...)
     while #logBuf > 400 do table.remove(logBuf, 1) end
     if writefile then pcall(writefile, LOG_FILE, table.concat(logBuf, "\n")) end
 end
-print("---- EggzyHub started | place " .. tostring(game.PlaceId) .. " | job " .. tostring(game.JobId))
+print("---- KyubiHub started | place " .. tostring(game.PlaceId) .. " | job " .. tostring(game.JobId))
 
 -- ===================== CONFIG =====================
 local Config = {
@@ -151,7 +151,7 @@ local Config = {
     -- Shown on the Home page: every 100 tweaks = 1 on the left of the dot, the whole tweak count on the right, 3 digits or more (111 tweaks -> 1.111, 213 -> 2.213, 1250 -> 12.1250).
     -- Counting continues from the old tweak count; add 1 to Tweaks for each tweak made to the hub.
     Version = { Tweaks = 890 },
-    ReloadFile = "EggzyHub.lua", -- executor workspace file the hub reloads from after a teleport (see T3.findReloadLoader)
+    ReloadFile = "KyubiHub.lua", -- executor workspace file the hub reloads from after a teleport (see T3.findReloadLoader)
     PanicKey = Enum.KeyCode.End,
     ToggleKey = Enum.KeyCode.RightShift,
     BackupToggleKey = Enum.KeyCode.Insert,
@@ -438,7 +438,7 @@ do
     local placeId, gameId = game.PlaceId, game.GameId
     if type(override) == "string" and override ~= "" then
         Config.Game = override:lower()
-        print(string.format("[EggzyHub] game: %s (forced by getgenv().EggzyGame), PlaceId %s, GameId %s", Config.Game, tostring(placeId), tostring(gameId)))
+        print(string.format("[KyubiHub] game: %s (forced by getgenv().KyubiGame), PlaceId %s, GameId %s", Config.Game, tostring(placeId), tostring(gameId)))
     else
         local g, how = findGameEntry(Config.Games, placeId, gameId, nil)
         local placeName
@@ -476,17 +476,17 @@ do
         end
         if g then
             Config.Game = g.key
-            print(string.format("[EggzyHub] game: %s, matched by %s (PlaceId %s, GameId %s)", g.name, how, tostring(placeId), tostring(gameId)))
+            print(string.format("[KyubiHub] game: %s, matched by %s (PlaceId %s, GameId %s)", g.name, how, tostring(placeId), tostring(gameId)))
             if how == "player fingerprint" then
-                print(string.format("[EggzyHub] this place is not in Config.Games[%s].placeIds, add PlaceId %s to skip the fingerprint wait", g.key, tostring(placeId)))
+                print(string.format("[KyubiHub] this place is not in Config.Games[%s].placeIds, add PlaceId %s to skip the fingerprint wait", g.key, tostring(placeId)))
             end
         else
             task.delay(3, function()
                 pcall(function()
-                    game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Eggzy", Text = "Kyubi supports Calamity only. PlaceId " .. tostring(placeId) .. ", GameId " .. tostring(gameId) .. ", name: " .. tostring(placeName), Duration = 15 })
+                    game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Kyubi", Text = "Kyubi supports Calamity only. PlaceId " .. tostring(placeId) .. ", GameId " .. tostring(gameId) .. ", name: " .. tostring(placeName), Duration = 15 })
                 end)
             end)
-            print(string.format("[EggzyHub] game: unknown (PlaceId %s, GameId %s, place name %s): no entry in Config.Games (Kyubi supports Calamity only)", tostring(placeId), tostring(gameId), tostring(placeName)))
+            print(string.format("[KyubiHub] game: unknown (PlaceId %s, GameId %s, place name %s): no entry in Config.Games (Kyubi supports Calamity only)", tostring(placeId), tostring(gameId), tostring(placeName)))
         end
     end
 end
@@ -533,7 +533,7 @@ local function sendKey(down, keyCode, real)
                 remoteHeld[keyCode] = true
                 if not KeyRemote.logged[gameName] then
                     KeyRemote.logged[gameName] = true
-                    print(string.format('[EggzyKey] %s goes through combat.update ("key", "%s") / ("key", "%send")', gameName:upper(), gameName, gameName))
+                    print(string.format('[KyubiKey] %s goes through combat.update ("key", "%s") / ("key", "%send")', gameName:upper(), gameName, gameName))
                 end
                 return
             end
@@ -640,9 +640,9 @@ local function antiAfkReset(reason)
     if ok then
         AntiAfk.Resets = AntiAfk.Resets + 1
         AntiAfk.LastReset = os.clock()
-        print("[EggzyAntiAFK] idle timer reset (" .. tostring(reason) .. "), total " .. AntiAfk.Resets)
+        print("[KyubiAntiAFK] idle timer reset (" .. tostring(reason) .. "), total " .. AntiAfk.Resets)
     else
-        print("[EggzyAntiAFK] reset failed (" .. tostring(reason) .. ")")
+        print("[KyubiAntiAFK] reset failed (" .. tostring(reason) .. ")")
     end
 end
 
@@ -650,14 +650,14 @@ do
     local okConn, conn = pcall(function()
         return LocalPlayer.Idled:Connect(function() antiAfkReset("Idled") end)
     end)
-    if okConn and conn then track(conn) else print("[EggzyAntiAFK] could not connect to LocalPlayer.Idled, backup loop only") end
+    if okConn and conn then track(conn) else print("[KyubiAntiAFK] could not connect to LocalPlayer.Idled, backup loop only") end
     task.spawn(function()
         while Alive do
             task.wait(AntiAfk.BackupInterval)
             if Alive and os.clock() - AntiAfk.LastReset >= AntiAfk.BackupInterval then antiAfkReset("backup") end
         end
     end)
-    print("[EggzyAntiAFK] armed")
+    print("[KyubiAntiAFK] armed")
 end
 
 -- Hub-wide functions and state live in one table, which keeps the main chunk under Luau's local limit.
@@ -672,7 +672,7 @@ function T3.findReloadLoader()
     local url = okE and genv and genv.KyubiHubReloadUrl
     if type(url) == "string" and url ~= "" then
         -- the reloaded hub must know its own reload source too, otherwise the NEXT hop finds none
-        T3.loader, T3.loaderNote = string.format("getgenv().EggzyHubReloadUrl = %q\nloadstring(game:HttpGet(%q))()", url, url), "url"
+        T3.loader, T3.loaderNote = string.format("getgenv().KyubiHubReloadUrl = %q\nloadstring(game:HttpGet(%q))()", url, url), "url"
         return T3.loader, T3.loaderNote
     end
     -- Best source: the full hub text carried inside the file that launched it (KyubiHubSolo.lua).
@@ -681,13 +681,13 @@ function T3.findReloadLoader()
         local level = 0
         while embedded:find("]" .. string.rep("=", level) .. "]", 1, true) do level += 1 end
         local eq = string.rep("=", level)
-        T3.loader = "getgenv().EggzyHubSourceText = [" .. eq .. "[" .. embedded .. "]" .. eq .. "]\n"
-            .. "loadstring(getgenv().EggzyHubSourceText)()"
+        T3.loader = "getgenv().KyubiHubSourceText = [" .. eq .. "[" .. embedded .. "]" .. eq .. "]\n"
+            .. "loadstring(getgenv().KyubiHubSourceText)()"
         T3.loaderNote = "embedded hub source (" .. #embedded .. " bytes)"
         return T3.loader, T3.loaderNote
     end
     local function viaFile(name)
-        return string.format("getgenv().EggzyHubReloadFile = %q\nloadstring(readfile(%q))()", name, name)
+        return string.format("getgenv().KyubiHubReloadFile = %q\nloadstring(readfile(%q))()", name, name)
     end
     if isfile and readfile then
         local named = (okE and genv and genv.KyubiHubReloadFile) or Config.ReloadFile
@@ -706,7 +706,7 @@ function T3.findReloadLoader()
                         if (lower:sub(-4) == ".lua" or lower:sub(-4) == ".txt") and seen < 300 then
                             seen += 1
                             local okR, text = pcall(readfile, f)
-                            if okR and type(text) == "string" and text:sub(1, 400):find("EggzyHub.lua (client-side Luau)", 1, true) then
+                            if okR and type(text) == "string" and text:sub(1, 400):find("KyubiHub.lua (client-side Luau)", 1, true) then
                                 T3.loader, T3.loaderNote = viaFile(f), "file " .. tostring(f)
                                 return T3.loader, T3.loaderNote
                             end
@@ -716,7 +716,7 @@ function T3.findReloadLoader()
             end
         end
     end
-    T3.loader, T3.loaderNote = false, "no reload source found (save the hub as " .. Config.ReloadFile .. " in the executor workspace, or set getgenv().EggzyHubReloadUrl)"
+    T3.loader, T3.loaderNote = false, "no reload source found (save the hub as " .. Config.ReloadFile .. " in the executor workspace, or set getgenv().KyubiHubReloadUrl)"
     return nil, T3.loaderNote
 end
 
@@ -802,10 +802,10 @@ end)()
     end)
 end)()
 
-do local g = getgenv and getgenv() if g and g.KyubiStopAt == "gui" then warn("[EggzyStop] stopped before: gui") do return end end end
+do local g = getgenv and getgenv() if g and g.KyubiStopAt == "gui" then warn("[KyubiStop] stopped before: gui") do return end end end
 -- ===================== GUI SETUP =====================
 local gui = Instance.new("ScreenGui")
-gui.Name = "EggzyHub"
+gui.Name = "KyubiHub"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = guiParent()
@@ -864,7 +864,7 @@ local logoTitle = Instance.new("TextLabel")
 logoTitle.Size = UDim2.new(1, -52, 0, 22)
 logoTitle.Position = UDim2.fromOffset(48, 10)
 logoTitle.BackgroundTransparency = 1
-logoTitle.Text = "EGGZY"
+logoTitle.Text = "KYUBI"
 logoTitle.TextColor3 = Theme.Text
 logoTitle.Font = Enum.Font.GothamBold
 logoTitle.TextSize = 16
@@ -1225,7 +1225,7 @@ local function navIconAsset(name)
         return load(path)
     end)
     if ok and asset and asset ~= "" then return asset end
-    print("[EggzyHub] nav icon " .. name .. " not loaded: " .. tostring(asset))
+    print("[KyubiHub] nav icon " .. name .. " not loaded: " .. tostring(asset))
     return nil
 end
 
@@ -1904,7 +1904,7 @@ local homePage = createPage("Home")
 
 -- Home: the Hub card (version, status, game).
 ;(function()
-    local card, body = createCard(homePage, "Eggzy Hub", 1)
+    local card, body = createCard(homePage, "Kyubi Hub", 1)
     local versionRight = createInfoRow(body, "Version", string.format("%d.%03d", Config.Version.Tweaks // 100, Config.Version.Tweaks), 0)
     versionRight.TextColor3 = Theme.Accent
     local statusRight = createInfoRow(body, "Status", "Active", 1)
@@ -1925,7 +1925,7 @@ local homePage = createPage("Home")
     end
 end)()
 
-do local g = getgenv and getgenv() if g and g.KyubiStopAt == "settings" then warn("[EggzyStop] stopped before: settings") do return end end end
+do local g = getgenv and getgenv() if g and g.KyubiStopAt == "settings" then warn("[KyubiStop] stopped before: settings") do return end end end
 -- ===================== SETTINGS PAGE (every game) =====================
 -- The Settings tab of the Throw Food For Animals script, for every game's hub: Appearance (Transparency, Show User/FPS/Ping), Keybinds (Toggle UI, default RightShift),
 -- Misc (Anti AFK, Quick Interact), Performance (Hide Players, Reduce CPU Usage, FPS Cap) and Config (save / load / delete / auto load / export / import).
@@ -2040,7 +2040,7 @@ do local g = getgenv and getgenv() if g and g.KyubiStopAt == "settings" then war
         S.cpu = v
         if v and not blackGui then
             blackGui = Instance.new("ScreenGui")
-            blackGui.Name = "EggzyBlackScreen"
+            blackGui.Name = "KyubiBlackScreen"
             blackGui.ResetOnSpawn = false
             blackGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
             blackGui.IgnoreGuiInset = true
@@ -2493,6 +2493,7 @@ do local g = getgenv and getgenv() if g and g.KyubiStopAt == "settings" then war
     end
 
     -- ---------------- config files ----------------
+    -- The EggzyHub_ file names predate the Kyubi name; renaming them would lose the settings players already saved.
     local CFG_DIR = "EggzyHub_configs"
     -- the "last config" and "auto load" markers live in the workspace root and each config is also kept as a flat file, so an executor whose folder functions are
     -- missing or odd (Delta) still saves and loads; the old in-folder marker files are still read
@@ -2697,9 +2698,9 @@ do local g = getgenv and getgenv() if g and g.KyubiStopAt == "settings" then war
     ui.fps = createSliderRow(bodyPerf, "FPS Cap", 10, 240, 10, 0, function() return S.fps end, setFps, 3)
 
     local cardCfg, bodyCfg = createCard(colRight, "Config", 5)
-    local nameBox = createInputRow(bodyCfg, "Config Name", "EggzyHub", "EggzyHub", 1)
+    local nameBox = createInputRow(bodyCfg, "Config Name", "KyubiHub", "KyubiHub", 1)
     local selected
-    local function currentName() local n = cleanName(nameBox.Text); return n ~= "" and n or "EggzyHub" end
+    local function currentName() local n = cleanName(nameBox.Text); return n ~= "" and n or "KyubiHub" end
     local function saveConfig(name, data)
         if not writefile then error("writefile is not available") end
         local text = HttpService:JSONEncode(data)
@@ -22673,7 +22674,7 @@ do
     restore.Position = UDim2.new(0, 10, 0.5, -15)
     restore.BackgroundColor3 = Theme.Surface
     restore.BackgroundTransparency = 0.1
-    restore.Text = "EGGZY"
+    restore.Text = "KYUBI"
     restore.TextColor3 = Theme.Accent
     restore.Font = Enum.Font.GothamBold
     restore.TextSize = 13
@@ -22790,7 +22791,7 @@ T3.unloadHub = function(reason)
     pcall(function()
         gui:Destroy()
     end)
-    print("[EggzyHub] Unloaded completely.")
+    print("[KyubiHub] Unloaded completely.")
 end
 closeBtn.MouseButton1Click:Connect(T3.unloadHub)
 pcall(function() getgenv().KyubiHubUnload = T3.unloadHub; getgenv().KyubiHubJobId = game.JobId end)
