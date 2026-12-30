@@ -171,7 +171,7 @@ return table.freeze({
 			group = "Settings",
 			name = "Menu",
 			left = { { "This menu", "UiHideKey", "UiPauseKey", "UiScale", "UiReduceMotion" } },
-			right = { { "Performance", "PerfLowPower", "PerfFpsCap" } },
+			right = { { "Performance", "PerfLowPower", "PerfFpsCap", "PerfHidePlayers" } },
 		},
 		{
 			group = "Settings",

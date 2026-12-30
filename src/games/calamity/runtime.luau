@@ -100,6 +100,7 @@ return function(ctx)
 		GuardPermaProtect = function(on) if not on then ctx.Movement.permaEvading = false end end,
 		PerfLowPower = perf,
 		PerfFpsCap = perf,
+		PerfHidePlayers = function() ctx.updateHiddenPlayers() end,
 	}
 
 	-- ------------------------------------------------------------------ ctx.S

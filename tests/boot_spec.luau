@@ -1082,6 +1082,69 @@ test("reroll: no life ends inside a raid or a job", function()
 		assert(#s.called("DeathCard") > 0, "waits forever after the " .. what)
 	end
 end)
+test("Hide players: gone on this screen only, back when it goes off and at unload", function()
+	local s = booted()
+	local env = s.world.env
+	local other = s.tree.make("Player", { Name = "SomeoneElse", UserId = 7654321 })
+	local function body(name)
+		local model = s.tree.make("Model", { Name = name, Parent = s.world.workspace }, {
+			s.tree.make("Part", { Name = "HumanoidRootPart", CFrame = env.CFrame.new(30, 3, 0) }),
+			s.tree.make("Part", { Name = "Half", LocalTransparencyModifier = 0.5 }),
+			s.tree.make("BillboardGui", { Name = "Tag" }),
+		})
+		return model
+	end
+	local first = body("SomeoneElse")
+	s.tree.set(other, "Character", first)
+	s.tree.set(other, "Parent", env.game:GetService("Players"))
+	local foe = s.enemy({ at = env.Vector3.new(20, 3, 0) })
+	local function look(model)
+		local get = s.tree.get
+		return get(model.HumanoidRootPart, "LocalTransparencyModifier"), get(model.Half, "LocalTransparencyModifier"), get(model.Tag, "Enabled")
+	end
+	local function shown(model, what)
+		local root, half, tag = look(model)
+		assert(root == 0 and half == 0.5 and tag, what)
+	end
+	local function hidden(model, what)
+		local root, half, tag = look(model)
+		assert(root == 1 and half == 1 and not tag, what)
+	end
+	s.advance(2)
+	shown(first, "hidden while it is off")
+	s.option("PerfHidePlayers", true)
+	s.advance(2)
+	hidden(first, "still seen")
+	assert(s.tree.get(first, "Parent") == s.world.workspace and s.tree.get(first.HumanoidRootPart, "Transparency") == 0, "more than its look changed")
+	for _, model in { foe.model, s.world.character } do
+		for _, part in model:GetDescendants() do
+			assert(not part:IsA("BasePart") or s.tree.get(part, "LocalTransparencyModifier") == 0, "hid " .. part:GetFullName())
+		end
+	end
+	local second = body("SomeoneElse") -- respawned
+	s.tree.set(other, "Character", second)
+	s.advance(2)
+	hidden(second, "seen after a respawn")
+	shown(first, "the old body")
+
+	s.option("ParryPlayers", true)
+	s.option("ParryEnabled", true)
+	s.advance(2)
+	shown(second, "hidden while Auto Parry answers players")
+	s.option("ParryEnabled", false)
+	s.advance(2)
+	hidden(second, "seen after Auto Parry")
+	s.option("PerfHidePlayers", false)
+	s.advance(0.1)
+	shown(second, "hidden after it went off")
+	s.option("PerfHidePlayers", true)
+	s.advance(2)
+	clean(s, "hide players")
+	s.unload()
+	shown(second, "hidden after unload")
+	s.advance(10)
+	noLeftovers(s)
+end)
 test("reroll: consent alone does nothing under another goal", function()
 	local s = booted()
 	for name, value in { Level = 60, LifeMode = "perma", Lives = 3, Yen = 300000 } do

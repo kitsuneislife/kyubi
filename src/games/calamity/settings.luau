@@ -997,6 +997,13 @@ add({
 		desc = "The most frames per second. 0 means no limit.",
 		hook = "fps-cap",
 	},
+	{
+		id = "PerfHidePlayers",
+		type = "toggle",
+		default = false,
+		label = "Hide players",
+		desc = "Other players are not drawn, only on your screen. They stay visible in a spar and while Auto Parry defends against players.",
+	},
 })
 
 add({

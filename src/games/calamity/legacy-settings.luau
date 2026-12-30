@@ -63,6 +63,7 @@ local FIELDS: { [string]: { string } } = {
 	UiAutoReexec = { "ui", "autoReexec" },
 	PerfLowPower = { "perf", "lowPower" },
 	PerfFpsCap = { "perf", "fpsCap" },
+	PerfHidePlayers = { "perf", "hidePlayers" },
 }
 
 -- Sets that were one flag per key
