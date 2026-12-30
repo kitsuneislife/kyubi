@@ -108,6 +108,7 @@ export type Trip = {
 	legTimeout: number,
 	distance: number,
 	heldBy: string?,
+	underWay: number, -- seconds spent moving since the start or the last arrival
 	hanging: boolean, -- the wait began off the ground, so the service keeps holding the character
 	holdAt: Point?, -- where the current hold began
 }
@@ -129,6 +130,8 @@ local DOOR_REACH = 6
 local DOOR_WAIT = 6
 local ENTITY_LOST = 3 -- seconds an entity may be unseen
 local ENTITY_NEAR = 60 -- studs from its stored place where an entity should be seen
+local FRAME_MAX = 0.25 -- seconds one frame counts for; a freeze is not a stuck trip
+local TRIP_MAX = 180 -- seconds under way, for targets and doors that keep changing
 local TARGET_MOVED = 12 -- studs before a leg is measured again
 local LEG_SPARE = 10 -- seconds on top of twice the expected flight
 local AROUND_LIFT = 12
@@ -247,6 +250,7 @@ local function newTrip(lease: Arbiter.Lease, goal: Goal, key: string, now: numbe
 		legTimeout = math.huge,
 		distance = 0,
 		heldBy = nil,
+		underWay = 0,
 		hanging = false,
 		holdAt = nil,
 	}
@@ -506,7 +510,7 @@ local function snapshotOf(self: Navigation, trip: Trip, view: View, now: number,
 	local door = if choice then choice.door else nil
 	local stuck: Progress.Step? = nil
 	if trip.state == "Leg" and choice and not trip.heldBy then
-		stuck = Progress.watch(trip.progress, dt, Route.distance(view.position, choice.to))
+		stuck = Progress.watch(trip.progress, math.min(dt, FRAME_MAX), Route.distance(view.position, choice.to))
 	end
 	local atGoal = isAtGoal(trip, view.position)
 	if atGoal and trip.state ~= "Arrived" and trip.state ~= "Settle" then
@@ -579,6 +583,15 @@ local function advance(self: Navigation, trip: Trip, view: View, now: number, dt
 	end
 	if trip.target then
 		trip.distance = Route.distance(view.position, trip.target.position)
+	end
+
+	if trip.state == "Arrived" then
+		trip.underWay = 0
+	elseif trip.state == "Leg" and not trip.heldBy and not isMoving(trip.goal) then
+		trip.underWay += math.min(dt, FRAME_MAX)
+		if trip.underWay >= TRIP_MAX then
+			trip.failure = "stuck"
+		end
 	end
 
 	local snapshot = snapshotOf(self, trip, view, now, dt)

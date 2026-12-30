@@ -496,6 +496,26 @@ test("flies to the stored place of an entity before it counts as gone", function
 	eq(seconds < 16, true, "seconds " .. seconds)
 end)
 
+test("one long frame is not a stuck trip", function()
+	local world = newWorld()
+	world.run(pointGoal(600), 1)
+	world.now += 17
+	world.nav:step(17)
+	eq(world.run(pointGoal(600), 30, is("arrived")).status, "arrived")
+end)
+
+test("a target that keeps jumping away ends the trip in the end", function()
+	local world = newWorld()
+	local result, seconds = world.run(pointGoal(300, {
+		kind = "prompt",
+		find = function()
+			return { position = Route.point(if world.now % 4 < 2 then 1000 else -1000, 1, 0) }
+		end,
+	}), 300, is("failed"))
+	eq(result.reason, "stuck")
+	eq(seconds < 200, true, "seconds " .. seconds)
+end)
+
 print(("navigation_spec: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("navigation_spec failed")
