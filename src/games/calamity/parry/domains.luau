@@ -45,7 +45,15 @@ return function(ctx)
 			end
 			if action ~= "Cast" or type(payload) ~= "table" or not S.parry.parryAoE then return end
 			local myChar = LocalPlayer.Character
-			if payload.Caster == myChar or payload.Character == myChar then return end
+			local caster = payload.Caster or payload.Character
+			if caster == myChar or payload.Character == myChar then return end
+			local category = "unknown"
+			if typeof(caster) == "Instance" then
+				if caster:IsA("Player") then caster = caster.Character end
+				local allowed
+				category, allowed = ParryEngine.classifyEntity(caster, true)
+				if not allowed then return end
+			end
 			local center = payload.Center or payload.Origin
 			if typeof(center) ~= "Vector3" then return end
 			local timing = type(payload.Timing) == "table" and payload.Timing or nil
@@ -57,9 +65,9 @@ return function(ctx)
 				key                = "HOLLOW_NUKE",
 				replKey            = "HollowNukeFX",
 				channel            = "REPL_AOE",
-				attacker           = payload.Caster or payload.Character,
-				attName            = (payload.Caster and payload.Caster.Name) or "Limitless",
-				entityCat          = "unknown",
+				attacker           = caster,
+				attName            = typeof(caster) == "Instance" and caster.Name or "Limitless",
+				entityCat          = category,
 				origin             = center,
 				dir                = Vector3.new(0, 0, -1),
 				hitTime            = now + math.clamp(boomAt, 0.25, 6.0),

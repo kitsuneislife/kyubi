@@ -244,6 +244,16 @@ CF = valueType("CFrame", {
 	end,
 }, {
 	Inverse = inverse,
+	-- Close to the engine's for small turns: the axes are blended and made square again
+	Lerp = function(c, goal, t)
+		expect(goal, "CFrame", "CFrame:Lerp")
+		local at = c.Position + (goal.Position - c.Position) * t
+		local look = -(c._back + (goal._back - c._back) * t)
+		if mag3(look) < 1e-6 then -- opposite ways, half done
+			look = c.RightVector
+		end
+		return lookAt(at, at + look, c.UpVector + (goal.UpVector - c.UpVector) * t)
+	end,
 	PointToWorldSpace = function(c, v)
 		return c.Position + turn(c, expect(v, "Vector3", "CFrame:PointToWorldSpace"))
 	end,

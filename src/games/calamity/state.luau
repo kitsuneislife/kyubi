@@ -214,7 +214,6 @@ return function(ctx)
 			facingRule            = "front_cone",             -- Verified live v1328 (holding F while facing away takes full unblocked damage)
 			facingConeCos         = math.cos(math.rad(65)),   -- 130 deg front guard cone; outside -> route to Dodge when available
 			defReadScale          = 1.40,  -- SkillTree def_read (+40% parry window)
-			heavenlyParryBonus    = 0.25,  -- Config.Heavenly.Passives.Parry (+25% when Energy == "none")
 			chainReadScale        = 2.00,  -- Guard.Knobs.Chain (next parry within 10s after Perfect Parry)
 			riposteMissScale      = 1.50,  -- Keystones ks_counter (50% longer miss lockout)
 			parryMissCooldownSec  = 0.55,  -- Conservative post-drop/miss guard cooldown estimate

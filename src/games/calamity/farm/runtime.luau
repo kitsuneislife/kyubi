@@ -121,16 +121,13 @@ return function(ctx)
 	farm.lastM1At          = 0
 	farm.lastHeavyAt       = 0
 	farm.lastSkillAt       = 0
-	local slotCooldownUntil = {}
 	farm.lastUnsheatheAt   = 0
 	farm.lastExecuteAt     = 0
 	farm.lastPromptAt      = 0
 	farm.lastSenseAt       = 0
-	farm.lastBandageAt     = 0
 	farm.lastSimpleDomAt   = 0
 
 	farm.postKillLootUntil  = 0
-	farm.lowHpRetreating    = false
 	farm.chargingCeNow      = false
 	farm.underneathActive   = false
 	farm.activePromptHoldTo = 0
@@ -357,12 +354,7 @@ return function(ctx)
 
 	local sustainState = {
 		kneelSeenAt     = 0,
-		retreatAnchor   = nil,
-		chargeStartedAt = 0,
-		chargeStartCe   = 0,
-		chargeBackoffTo = 0,
 		emptyGrounds    = {},
-		skillCursor     = 0,
 		lastStoryDiagAt = 0,
 		lastVeilCastAt  = 0,
 	}
@@ -435,7 +427,8 @@ return function(ctx)
 		releaseActivePromptHold()
 		resetInstaKillState()
 		Movement.setFarmDriving(false)
-		farm.lowHpRetreating = false
+		if farm.stopRecovery then farm.stopRecovery() end
+		if farm.stopFight then farm.stopFight() end
 		farm.engagedTarget = nil
 		farm.activePromptHoldTo = 0
 		if statusMsg then
@@ -465,7 +458,6 @@ return function(ctx)
 	farm.resetInstaKillState = resetInstaKillState
 	farm.isFarmRunning = isFarmRunning
 	farm.isPhoneJobsRequested = isPhoneJobsRequested
-	farm.slotCooldownUntil = slotCooldownUntil
 	farm.RaidHelper = RaidHelper
 	farm.missionState = missionState
 	farm.sustainState = sustainState

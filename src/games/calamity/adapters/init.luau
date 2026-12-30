@@ -4,6 +4,7 @@ return function(ctx)
 	local Workspace = game:GetService("Workspace")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local UserInputService = game:GetService("UserInputService")
+	local Guard = require("../decide/guard")
 	local LocalPlayer = ctx.LocalPlayer
 	local AC_LIMITS = ctx.AC_LIMITS
 	local S = ctx.S
@@ -24,6 +25,7 @@ return function(ctx)
 		Guard = nil,
 		PerfectDodge = nil,
 		WeaponStats = nil,
+		Config = nil,
 		SkillTree = nil,
 		Flow = nil,
 		SafeZone = nil,
@@ -72,6 +74,7 @@ return function(ctx)
 			GameAdapter.Guard            = titanDir and tryRequire(titanDir:FindFirstChild("Guard")) or nil
 			GameAdapter.PerfectDodge     = titanDir and tryRequire(titanDir:FindFirstChild("PerfectDodge")) or nil
 			GameAdapter.WeaponStats      = titanDir and tryRequire(titanDir:FindFirstChild("WeaponStats")) or nil
+			GameAdapter.Config           = titanDir and tryRequire(titanDir:FindFirstChild("Config")) or nil
 			GameAdapter.SkillTree        = titanDir and tryRequire(titanDir:FindFirstChild("SkillTree")) or nil
 			GameAdapter.Flow             = titanDir and tryRequire(titanDir:FindFirstChild("Flow")) or nil
 			GameAdapter.SafeZone         = titanDir and tryRequire(titanDir:FindFirstChild("SafeZone")) or nil
@@ -373,11 +376,38 @@ return function(ctx)
 			}
 		end
 
+		-- Whether the game itself shows our guard up; true when that can't be read, so it never counts as refused
+		function GameAdapter.isGuardShown()
+			local ch = LocalPlayer.Character
+			local beh = ch and GameAdapter.getLocalBehavior()
+			if not beh or ch:GetAttribute("state") == "Block" then return true end
+			return beh:GetBehavior("Block") ~= nil or beh:GetBehavior("Blocking") ~= nil or beh:GetBehavior("Parry") ~= nil
+		end
+
+		-- A value of a game module, or nil when any step of the path is missing
+		local function readPath(node, ...)
+			for _, key in ipairs({ ... }) do
+				if type(node) ~= "table" then return nil end
+				node = node[key]
+			end
+			return node
+		end
+
 		-- Compute effective Parry & Perfect Parry window for LocalPlayer based on owned SkillTree nodes & Heavenly Restriction
+		local windowsFrom = nil
 		function GameAdapter.getEffectiveParryWindows()
 			local now = os.clock()
-			local baseWin = AC_LIMITS.guard.baseParryWindowSec
-			local perfWin = AC_LIMITS.guard.perfectParryWindowSec
+			local baseWin, perfWin, from = Guard.baseWindows({
+				base = AC_LIMITS.guard.baseParryWindowSec,
+				perfect = AC_LIMITS.guard.perfectParryWindowSec,
+				perfectKnob = readPath(GameAdapter.Guard, "Knobs", "PerfectWindow"),
+				noEnergy = LocalPlayer:GetAttribute("Energy") == "none",
+				heavenlyKnob = readPath(GameAdapter.Config, "Heavenly", "Passives", "Parry"),
+			})
+			if from ~= windowsFrom then
+				windowsFrom = from
+				ctx.hub.print(("[KyubiCalamity] parry window %.2f s, perfect %.2f s (%s)"):format(baseWin, perfWin, from))
+			end
 			local owned = getOwnedSkillNodes()
 			local hasPerfectParry = (owned["def_perfect"] == true)
 
@@ -388,10 +418,6 @@ return function(ctx)
 				if treeParry and treeParry > 0 then
 					baseWin = baseWin * (1 + treeParry)
 				end
-			end
-			-- Heavenly Restriction passive: +25% parry window (Config.Heavenly.Passives.Parry = 0.25)
-			if LocalPlayer:GetAttribute("Energy") == "none" then
-				baseWin = baseWin * (1 + (AC_LIMITS.guard.heavenlyParryBonus or 0.25))
 			end
 			-- Chain Read: 2.0x on NEXT single parry within 10s after a true Perfect Parry (Combat/GuardFX Index=="Perfect")
 			if owned["def_perfect.chain"] == true
@@ -799,6 +825,7 @@ return function(ctx)
 			["Arsenal"]                   = true,
 		}
 
+		-- Energy a move costs; nil when the game's table can't be read or doesn't list it
 		local cachedConfigCosts = nil
 		local function getSkillCastCost(skillName)
 			if cachedConfigCosts == nil then
@@ -813,30 +840,40 @@ return function(ctx)
 				end)
 			end
 			local entry = type(cachedConfigCosts) == "table" and cachedConfigCosts[skillName]
-			return (type(entry) == "table" and tonumber(entry.Cast)) or 0
+			return type(entry) == "table" and tonumber(entry.Cast) or nil
 		end
+		GameAdapter.getSkillCastCost = getSkillCastCost
 
+		-- An untamed shikigami starts its taming boss fight
+		local function isUntamed(tool)
+			return tool:GetAttribute("WeaponClass") == "Ten Shadows"
+				and not table.find(tostring(LocalPlayer:GetAttribute("TamedShadows") or ""):split(","), tool.Name)
+		end
+		GameAdapter.isUntamed = isUntamed
+
+		-- Returns whether the move can be fired now, and why not
 		local function isAbilityToolReady(tool, offensiveOnly)
-			if not tool or not tool.Parent or not tool:IsA("Tool") then return false end
-			if tool:GetAttribute("WeaponClass") == nil then return false end
-			if offensiveOnly and NON_OFFENSIVE_SKILLS[tool.Name] then return false end
+			if not tool or not tool.Parent or not tool:IsA("Tool") then return false, "missing" end
+			if tool:GetAttribute("WeaponClass") == nil then return false, "missing" end
+			if offensiveOnly and NON_OFFENSIVE_SKILLS[tool.Name] then return false, "utility" end
 
 			-- 1. Real server cooldown check (TitanHUD/init.luau:620-622)
 			local beh = GameAdapter.getLocalBehavior()
 			if beh then
-				local cdKey = string.gsub(string.gsub(tool.Name, " and ", "And"), "%s", "") .. "Cooldown"
+				-- HasCooldown adds "Cooldown" to the name itself
+				local cdKey = string.gsub(string.gsub(tool.Name, " and ", "And"), "%s", "")
 				if beh:HasCooldown(cdKey) or beh:HasCooldown(tool.Name) then
-					return false
+					return false, "cooldown"
 				end
 			end
 
 			-- 2. Real Cursed Energy affordability check (TitanHUD/init.luau:821-828)
-			local castCost = getSkillCastCost(tool.Name)
+			local castCost = getSkillCastCost(tool.Name) or 0
 			if castCost > 0 then
 				local totalCe = (tonumber(LocalPlayer:GetAttribute("CursedEnergy")) or 0)
 					+ (tonumber(LocalPlayer:GetAttribute("CursedReservoir")) or 0)
 				if totalCe < castCost then
-					return false
+					return false, "energy"
 				end
 			end
 
@@ -845,21 +882,22 @@ return function(ctx)
 			if zoneNeed and (tonumber(LocalPlayer:GetAttribute("Zone")) or 0) + 0.001 < zoneNeed
 				and LocalPlayer:GetAttribute("ZoneOverdrive") ~= true
 			then
-				return false
+				return false, "zone"
 			end
 			local vesselAt = tonumber(tool:GetAttribute("VesselAt"))
 			if tool:GetAttribute("VesselKey") ~= nil and vesselAt then
 				local _, _, hum = GameAdapter.getLocalCharacter()
 				if hum and hum.Health > (hum.MaxHealth * vesselAt + 0.001) then
-					return false
+					return false, "health"
 				end
 			end
 			return true
 		end
+		GameAdapter.isAbilityToolReady = isAbilityToolReady
 
 		-- Fire an ability Tool through the exact ClientInput path (ClientInput/init.luau:49-57):
 		-- Aim at targetPos -> EntityPacket.Input:Fire("Ability", true, tool) -> release HoldKey if applicable
-		local function triggerAbilityTool(tool, targetPos)
+		local function triggerAbilityTool(tool, targetPos, hold)
 			if not allowPacketNow() then return false end
 			local ep = GameAdapter.EntityPacket
 			if ep and ep.Input then
@@ -868,7 +906,7 @@ return function(ctx)
 						ep.Input:Fire("Aim", true, targetPos)
 					end
 					ep.Input:Fire("Ability", true, tool)
-					if tool:GetAttribute("HoldKey") == true then
+					if hold or tool:GetAttribute("HoldKey") == true then
 						task.delay(0.18, function()
 							if isAliveEpoch() and tool and tool.Parent then
 								pcall(function() ep.Input:Fire("Ability", false, tool) end)
@@ -905,40 +943,21 @@ return function(ctx)
 			return false
 		end
 
-		-- Cooldown-aware, CE-checked, Aim-locked hotbar skill trigger (Slot 1..10, ClientInput/TitanHUD v1301)
-		function GameAdapter.fireHotbarSlot(slotNum, targetPos)
+		local DOUBLE_TAP_GAP_SEC = 0.12
+
+		-- Fires a move of the profile the way the game expects it: tapped, held or tapped twice
+		-- `heals` allows the moves that do not attack
+		function GameAdapter.pressMove(move, targetPos, heals)
 			GameAdapter.init()
-			local s = tonumber(slotNum)
-			if not s or s < 1 or s > 10 then return false end
-			s = math.floor(s)
-			local barNow = LocalPlayer:GetAttribute("BarNow")
-			local attrName = (barNow == 3 and "HotbarSlot3") or (barNow == 2 and "HotbarSlot2") or "HotbarSlot"
-			local matchedTool = nil
-			for _, container in ipairs({ LocalPlayer:FindFirstChildOfClass("Backpack"), LocalPlayer.Character }) do
-				if container then
-					for _, ch in ipairs(container:GetChildren()) do
-						if ch:IsA("Tool") and (ch:GetAttribute(attrName) == s or (barNow ~= 2 and barNow ~= 3 and ch:GetAttribute("BarPlaceNow") == s)) then
-							matchedTool = ch
-							break
-						end
-					end
-				end
-				if matchedTool then break end
+			-- The profile is up to 0.25 s old
+			if not isAbilityToolReady(move.tool, not heals) then return false end
+			if not triggerAbilityTool(move.tool, targetPos, move.press == "hold") then return false end
+			if move.press == "doubleTap" then
+				task.delay(DOUBLE_TAP_GAP_SEC, function()
+					if isAliveEpoch() and move.tool.Parent then triggerAbilityTool(move.tool, targetPos) end
+				end)
 			end
-			if not matchedTool or not isAbilityToolReady(matchedTool, true) then return false end
-			-- Not attacks: Veil eats the energy, and an untamed shikigami starts its taming boss fight
-			if matchedTool.Name == "Veil" then return false end
-			-- Burst is saved for the combo breaker
-			if matchedTool.Name == "Burst" and S.parry.enabled and S.parry.comboBreaker then return false end
-			if matchedTool:GetAttribute("WeaponClass") == "Ten Shadows"
-				and not table.find(tostring(LocalPlayer:GetAttribute("TamedShadows") or ""):split(","), matchedTool.Name)
-			then
-				return false
-			end
-			if triggerAbilityTool(matchedTool, targetPos) then
-				return true, matchedTool.Name
-			end
-			return false
+			return true
 		end
 
 		-- Rate-guarded ClientInput action tap ("M1", "Critical", "Weapon", "Execute", "Carry", "CursedSense")
