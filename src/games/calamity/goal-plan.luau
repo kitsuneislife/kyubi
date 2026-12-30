@@ -12,11 +12,12 @@ GoalPlan.activities = {
 }
 
 -- An activity that has nothing to do passes its turn on, so these lists hold no conditions of the game.
+-- A player with a phone always has jobs, so what is short and rarely due comes before them.
 local PLANS: { [string]: { string } } = {
 	off = {},
-	level = { "quests", "jobs", "vouch", "nearby" },
-	job = { "jobs", "vouch", "nearby" },
-	grade = { "jobs", "vouch", "boss", "stats", "assess" },
+	level = { "vouch", "quests", "jobs", "nearby" },
+	job = { "vouch", "jobs", "nearby" },
+	grade = { "vouch", "stats", "assess", "jobs", "boss" },
 	raid = { "raid" },
 	boss = { "boss" },
 	reroll = { "quests", "raid" },

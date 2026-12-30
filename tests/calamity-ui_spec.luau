@@ -41,11 +41,11 @@ for _, goal in Settings.schema.byId.FarmGoal.options do
 end
 
 eq(plan({}), "")
-eq(plan({ FarmGoal = "level" }), "quests jobs vouch nearby")
-eq(plan({ FarmGoal = "job" }), "jobs vouch")
+eq(plan({ FarmGoal = "level" }), "vouch quests jobs nearby")
+eq(plan({ FarmGoal = "job" }), "vouch jobs")
 eq(plan({ FarmGoal = "job", FarmAutoVouch = false, FarmJobWaitEnemies = true }), "jobs nearby")
-eq(plan({ FarmGoal = "grade" }), "jobs vouch boss")
-eq(plan({ FarmGoal = "grade", FarmAutoStats = true, FarmAutoAssess = true }), "jobs vouch boss stats assess")
+eq(plan({ FarmGoal = "grade" }), "vouch jobs boss")
+eq(plan({ FarmGoal = "grade", FarmAutoStats = true, FarmAutoAssess = true }), "vouch stats assess jobs boss")
 eq(plan({ FarmGoal = "raid" }), "raid quests")
 eq(plan({ FarmGoal = "boss", FarmFiller = "none" }), "boss")
 eq(plan({ FarmGoal = "custom" }), "custom")
