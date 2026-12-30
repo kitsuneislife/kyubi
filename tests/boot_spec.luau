@@ -345,6 +345,22 @@ test("executing again replaces the running copy", function()
 	noLeftovers(s)
 end)
 
+test("closing lets the loader start again, but only the loader's own copy does", function()
+	local store = Scenario.newStore()
+	local mark = { job = "harness-job" }
+	store.genv.KyubiLoaded = mark
+	local s = booted({ store = store })
+	local close = store.genv.KyubiHubUnload
+	assert(store.genv.KyubiLoaded == mark, "the running copy lost its mark")
+	s.unload()
+	assert(store.genv.KyubiLoaded == nil, "the loader would still say it is running")
+	local newer = { job = "harness-job" }
+	store.genv.KyubiLoaded = newer
+	close("again")
+	assert(store.genv.KyubiLoaded == newer, "an old copy cleared the mark of the new one")
+	clean(s, "close")
+end)
+
 -- Situations --------------------------------------------------------------------------------------------
 test("raid: goes to the ring, starts, fights, votes to skip", function()
 	local s = booted()
