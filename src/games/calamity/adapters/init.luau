@@ -799,6 +799,7 @@ return function(ctx)
 			["Arsenal"]                   = true,
 		}
 
+		-- Energy a move costs; nil when the game's table can't be read or doesn't list it
 		local cachedConfigCosts = nil
 		local function getSkillCastCost(skillName)
 			if cachedConfigCosts == nil then
@@ -813,30 +814,39 @@ return function(ctx)
 				end)
 			end
 			local entry = type(cachedConfigCosts) == "table" and cachedConfigCosts[skillName]
-			return (type(entry) == "table" and tonumber(entry.Cast)) or 0
+			return type(entry) == "table" and tonumber(entry.Cast) or nil
 		end
+		GameAdapter.getSkillCastCost = getSkillCastCost
 
+		-- An untamed shikigami starts its taming boss fight
+		local function isUntamed(tool)
+			return tool:GetAttribute("WeaponClass") == "Ten Shadows"
+				and not table.find(tostring(LocalPlayer:GetAttribute("TamedShadows") or ""):split(","), tool.Name)
+		end
+		GameAdapter.isUntamed = isUntamed
+
+		-- Returns whether the move can be fired now, and why not
 		local function isAbilityToolReady(tool, offensiveOnly)
-			if not tool or not tool.Parent or not tool:IsA("Tool") then return false end
-			if tool:GetAttribute("WeaponClass") == nil then return false end
-			if offensiveOnly and NON_OFFENSIVE_SKILLS[tool.Name] then return false end
+			if not tool or not tool.Parent or not tool:IsA("Tool") then return false, "missing" end
+			if tool:GetAttribute("WeaponClass") == nil then return false, "missing" end
+			if offensiveOnly and NON_OFFENSIVE_SKILLS[tool.Name] then return false, "utility" end
 
 			-- 1. Real server cooldown check (TitanHUD/init.luau:620-622)
 			local beh = GameAdapter.getLocalBehavior()
 			if beh then
 				local cdKey = string.gsub(string.gsub(tool.Name, " and ", "And"), "%s", "") .. "Cooldown"
 				if beh:HasCooldown(cdKey) or beh:HasCooldown(tool.Name) then
-					return false
+					return false, "cooldown"
 				end
 			end
 
 			-- 2. Real Cursed Energy affordability check (TitanHUD/init.luau:821-828)
-			local castCost = getSkillCastCost(tool.Name)
+			local castCost = getSkillCastCost(tool.Name) or 0
 			if castCost > 0 then
 				local totalCe = (tonumber(LocalPlayer:GetAttribute("CursedEnergy")) or 0)
 					+ (tonumber(LocalPlayer:GetAttribute("CursedReservoir")) or 0)
 				if totalCe < castCost then
-					return false
+					return false, "energy"
 				end
 			end
 
@@ -845,17 +855,18 @@ return function(ctx)
 			if zoneNeed and (tonumber(LocalPlayer:GetAttribute("Zone")) or 0) + 0.001 < zoneNeed
 				and LocalPlayer:GetAttribute("ZoneOverdrive") ~= true
 			then
-				return false
+				return false, "zone"
 			end
 			local vesselAt = tonumber(tool:GetAttribute("VesselAt"))
 			if tool:GetAttribute("VesselKey") ~= nil and vesselAt then
 				local _, _, hum = GameAdapter.getLocalCharacter()
 				if hum and hum.Health > (hum.MaxHealth * vesselAt + 0.001) then
-					return false
+					return false, "health"
 				end
 			end
 			return true
 		end
+		GameAdapter.isAbilityToolReady = isAbilityToolReady
 
 		-- Fire an ability Tool through the exact ClientInput path (ClientInput/init.luau:49-57):
 		-- Aim at targetPos -> EntityPacket.Input:Fire("Ability", true, tool) -> release HoldKey if applicable
@@ -926,15 +937,11 @@ return function(ctx)
 				if matchedTool then break end
 			end
 			if not matchedTool or not isAbilityToolReady(matchedTool, true) then return false end
-			-- Not attacks: Veil eats the energy, and an untamed shikigami starts its taming boss fight
+			-- Not attacks: Veil eats the energy, and an untamed shikigami is a boss fight
 			if matchedTool.Name == "Veil" then return false end
 			-- Burst is saved for the combo breaker
 			if matchedTool.Name == "Burst" and S.parry.enabled and S.parry.comboBreaker then return false end
-			if matchedTool:GetAttribute("WeaponClass") == "Ten Shadows"
-				and not table.find(tostring(LocalPlayer:GetAttribute("TamedShadows") or ""):split(","), matchedTool.Name)
-			then
-				return false
-			end
+			if isUntamed(matchedTool) then return false end
 			if triggerAbilityTool(matchedTool, targetPos) then
 				return true, matchedTool.Name
 			end

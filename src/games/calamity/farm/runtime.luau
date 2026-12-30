@@ -358,9 +358,6 @@ return function(ctx)
 	local sustainState = {
 		kneelSeenAt     = 0,
 		retreatAnchor   = nil,
-		chargeStartedAt = 0,
-		chargeStartCe   = 0,
-		chargeBackoffTo = 0,
 		emptyGrounds    = {},
 		skillCursor     = 0,
 		lastStoryDiagAt = 0,

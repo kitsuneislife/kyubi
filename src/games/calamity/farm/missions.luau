@@ -1131,8 +1131,9 @@ return function(ctx)
 			end
 			dismountUnderneathIfNeeded(myChar, myHrp)
 			Movement.setFarmDriving(false)
-			local curCe = tonumber(myChar:GetAttribute("CursedEnergy") or LocalPlayer:GetAttribute("CursedEnergy")) or 100
-			if qKind == "veil" and LocalPlayer:GetAttribute("Energy") ~= "none" and curCe < 42 then
+			local profile = ctx.Character.profile()
+			local curCe = profile.energyNow
+			if qKind == "veil" and profile.energy ~= "none" and curCe and curCe < 42 then
 				farm.chargingCeNow = true
 				GameAdapter.setHoldAction("Charge", true)
 				Automation.status = ("Charging CE for Veil (%d/42)..."):format(math.floor(curCe))

@@ -1,5 +1,6 @@
 -- The priority queue: one activity at a time.
 return function(ctx)
+	local Moves = require("../decide/moves")
 	local farm = ctx.farm
 	local RunService = game:GetService("RunService")
 	local Workspace = game:GetService("Workspace")
@@ -421,42 +422,23 @@ return function(ctx)
 		end
 
 		-- 4. Out-of-combat Sustain: Auto Charge CE (with anti-stall timeout) & Auto Eat
-		-- Only skills spend it; quests that need a veil charge on their own
-		local usesCe = false
-		for _, on in pairs(S.farm.skills) do usesCe = usesCe or on == true end
-		if usesCe and LocalPlayer:GetAttribute("Energy") ~= "none" and getActivePickupCar() == nil then
-			local curCe = tonumber(myChar:GetAttribute("CursedEnergy") or LocalPlayer:GetAttribute("CursedEnergy")) or 100
-			local maxCe = math.max(tonumber(myChar:GetAttribute("MaxCursedEnergy") or LocalPlayer:GetAttribute("MaxCursedEnergy")) or 100, 1)
-			local ceRatio = curCe / maxCe
-			local yieldNow = Automation.shouldYieldToDefense(now)
-			if yieldNow or ceRatio >= 0.78 then
-				stopChargingCe()
-				sustainState.chargeStartedAt = 0
-			elseif (farm.chargingCeNow or ceRatio < 0.22) and not Movement.isLocalInCombat(myChar) and now >= (sustainState.chargeBackoffTo or 0) then
-				if not farm.chargingCeNow or (sustainState.chargeStartedAt or 0) == 0 then
-					sustainState.chargeStartedAt = now
-					sustainState.chargeStartCe = curCe
-				end
-				local elapsed = now - sustainState.chargeStartedAt
-				if (elapsed >= 3.5 and curCe <= (sustainState.chargeStartCe or 0) + 2) or elapsed >= 7.0 then
-					stopChargingCe()
-					sustainState.chargeStartedAt = 0
-					sustainState.chargeBackoffTo = now + 22.0
-				else
-					farm.chargingCeNow = true
-					dismountUnderneathIfNeeded(myChar, myHrp)
-					Movement.setFarmDriving(false)
-					GameAdapter.setHoldAction("Charge", true)
-					Automation.status = ("Charging Cursed Energy (%d%%)..."):format(math.floor(ceRatio * 100))
-					return
-				end
-			else
-				if farm.chargingCeNow then
-					stopChargingCe()
-					sustainState.chargeStartedAt = 0
-				end
-			end
+		-- Only moves spend it; quests that need a veil charge on their own. No cursed energy: never
+		local profile = ctx.Character.profile()
+		local charge
+		charge, sustainState.chargeWhy, sustainState.charge = Moves.shouldCharge(profile, {
+			now = now,
+			wantsEnergy = Moves.wantsEnergy(profile, ctx.Character.moveSettings()),
+			busy = getActivePickupCar() ~= nil or Movement.isLocalInCombat(myChar) or Automation.shouldYieldToDefense(now),
+		}, sustainState.charge or {})
+		if charge then
+			farm.chargingCeNow = true
+			dismountUnderneathIfNeeded(myChar, myHrp)
+			Movement.setFarmDriving(false)
+			GameAdapter.setHoldAction("Charge", true)
+			Automation.status = ("Charging cursed energy (%d%%)"):format(math.floor(profile.energyNow / (profile.energyMax or 100) * 100))
+			return
 		end
+		stopChargingCe()
 
 		if ctx.SideQuests.stepFood(myChar, myHrp, dt, now, not RaidHelper.isActive() and not isInActiveMission() and getActivePickupCar() == nil) then
 			return
