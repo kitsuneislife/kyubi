@@ -2664,8 +2664,7 @@ return function(hub)
     local Config = {
         -- Shown on the Home page: every 100 tweaks = 1 on the left of the dot, the whole tweak count on the right, 3 digits or more (111 tweaks -> 1.111, 213 -> 2.213, 1250 -> 12.1250).
         -- Counting continues from the old tweak count; add 1 to Tweaks for each tweak made to the hub.
-        Version = { Tweaks = 890 },
-        ReloadFile = "KyubiHub.lua", -- executor workspace file the hub reloads from after a teleport (see hub.findReloadLoader)
+        Version = { Tweaks = 906 },
         PanicKey = Enum.KeyCode.End,
     }
 
@@ -3018,67 +3017,25 @@ return function(hub)
     local track = hub.track
 
     -- Teleporting to another server destroys this script; queue_on_teleport re-runs the hub there.
-    -- Needs a reload source: getgenv().KyubiHubReloadUrl (loadstring + HttpGet), the embedded source text,
-    -- the hub saved as Config.ReloadFile in the executor workspace, or else the published file.
+    -- It always downloads the published file, so a player gets the newest version on every server.
+    -- getgenv().KyubiHubReloadUrl points a fork or a test branch somewhere else.
     local PUBLISHED = "https://raw.githubusercontent.com/kitsuneislife/kyubi/refs/heads/main/calamity"
     function hub.findReloadLoader()
-        if hub.loader ~= nil then return hub.loader or nil, hub.loaderNote end
+        if hub.loader then return hub.loader, hub.loaderNote end
         local okE, genv = pcall(getgenv)
         local url = okE and genv and genv.KyubiHubReloadUrl
         if type(url) == "string" and url ~= "" then
             -- the reloaded hub must know its own reload source too, otherwise the NEXT hop finds none
             hub.loader, hub.loaderNote = string.format("getgenv().KyubiHubReloadUrl = %q\nloadstring(game:HttpGet(%q))()", url, url), "url"
-            return hub.loader, hub.loaderNote
+        else
+            hub.loader, hub.loaderNote = string.format("loadstring(game:HttpGet(%q))()", PUBLISHED), "published file"
         end
-        -- Best source: the full hub text carried inside the file that launched it (KyubiHubSolo.lua).
-        local embedded = okE and genv and genv.KyubiHubSourceText
-        if type(embedded) == "string" and #embedded > 1000 then
-            local level = 0
-            while embedded:find("]" .. string.rep("=", level) .. "]", 1, true) do level += 1 end
-            local eq = string.rep("=", level)
-            hub.loader = "getgenv().KyubiHubSourceText = [" .. eq .. "[" .. embedded .. "]" .. eq .. "]\n"
-                .. "loadstring(getgenv().KyubiHubSourceText)()"
-            hub.loaderNote = "embedded hub source (" .. #embedded .. " bytes)"
-            return hub.loader, hub.loaderNote
-        end
-        local function viaFile(name)
-            return string.format("getgenv().KyubiHubReloadFile = %q\nloadstring(readfile(%q))()", name, name)
-        end
-        if isfile and readfile then
-            local named = (okE and genv and genv.KyubiHubReloadFile) or Config.ReloadFile
-            if type(named) == "string" and isfile(named) then
-                hub.loader, hub.loaderNote = viaFile(named), "file " .. named
-                return hub.loader, hub.loaderNote
-            end
-            -- search the executor workspace for a file that starts with the hub's header line
-            if listfiles then
-                local seen = 0
-                for _, root in ipairs({ "", "scripts", "Scripts", "autoexec" }) do
-                    local okL, files = pcall(listfiles, root)
-                    if okL and type(files) == "table" then
-                        for _, f in ipairs(files) do
-                            local lower = tostring(f):lower()
-                            if (lower:sub(-4) == ".lua" or lower:sub(-4) == ".txt") and seen < 300 then
-                                seen += 1
-                                local okR, text = pcall(readfile, f)
-                                if okR and type(text) == "string" and text:sub(1, 400):find("KyubiHub.lua (client-side Luau)", 1, true) then
-                                    hub.loader, hub.loaderNote = viaFile(f), "file " .. tostring(f)
-                                    return hub.loader, hub.loaderNote
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        -- Started by the README's line: nothing on disk says where the hub came from.
-        hub.loader, hub.loaderNote = string.format("loadstring(game:HttpGet(%q))()", PUBLISHED), "published file"
         return hub.loader, hub.loaderNote
     end
 
     -- Reload after ANY teleport, whatever feature is on. Before, the hub queued its reload only inside one feature (when a teleport started), the Mentor fight and the Universal tab,
     -- so Money Grind and the rest never came back after a teleport. The queued script has the same shape as the test that worked on Delta (DeltaReloadTest.lua):
-    -- wait for the game, then the hub's own reload loader (getgenv().KyubiHubReloadUrl, set by the loader line, or the saved file). It is queued when a teleport starts, and not while a feature with its own resume payload is on.
+    -- wait for the game, then the hub's own reload loader (getgenv().KyubiHubReloadUrl, or the published file). It is queued when a teleport starts, and not while a feature with its own resume payload is on.
     -- Skipped when src/loader.luau started the hub (getgenv().KyubiLoaded; it re-runs the hub itself) or getgenv().KyubiNoAutoReload is set. The payload shares the KyubiPayloadJob guard with the Mentor payload.
     local lastQ = -100
     local armed = false -- arm() queued a reload for a teleport that has not happened yet
@@ -38381,7 +38338,7 @@ end function __DARKLUA_BUNDLE_MODULES.bQ():typeof(__modImpl())local v=__DARKLUA_
 
 	local win = UI.window({
 		game = "Calamity",
-		version = "8.890",
+		version = "9.906",
 		settings = schema,                -- core/settings-schema, the one the store was opened with
 		store = store,                    -- core/settings-store
 		layout = layout,                  -- see model.luau
