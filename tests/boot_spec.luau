@@ -470,6 +470,31 @@ test("debug log: a disk that always fails is told on the page and stops nothing"
 	clean(s, "broken disk")
 end)
 
+test("debug log: without file functions the page does not claim a saved file", function()
+	local store = Scenario.newStore()
+	store.genv.writefile, store.genv.readfile = false, false
+	local s = booted({ store = store })
+	s.advance(8)
+	local state = s.ctx().debugPage.infos.LogState()
+	assert(not string.find(state, "KyubiLogs", 1, true), state)
+	s.ctx().debugPage.actions.LogExport()
+	s.advance(1)
+	local all = table.concat(s.ctx().hub.recorder:lines({}), "\n")
+	assert(not string.find(all, "Saved to", 1, true), "told that a file was saved")
+end)
+test("debug log: the lines before a server change reach the disk", function()
+	local s = booted()
+	s.advance(8)
+	s.ctx().hub.recorder:log("info", "goal", "the last thing done")
+	s.tree.fire(s.world.player, "OnTeleport", Scenario.Enum.TeleportState.Started)
+	local all = ""
+	for _, text in logFiles(s) do
+		all ..= text
+	end
+	assert(string.find(all, "the last thing done", 1, true), "lost")
+	assert(string.find(all, "leaving for another server", 1, true), "the reason is missing")
+	clean(s, "server change")
+end)
 -- Teleports that fail -------------------------------------------------------------------------------------
 local function teleportFails(s)
 	s.tree.fire(s.world.services.TeleportService, "TeleportInitFailed", s.world.player, Scenario.Enum.TeleportResult.GameFull, "The server is full", 1, nil)

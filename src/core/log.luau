@@ -16,7 +16,9 @@ return function(hub)
     local rawPrint, rawWarn = print, warn
     local started = os.clock()
     local function clock() return os.clock() - started end
-    local function available(fn) return type(fn) == "function" and fn or nil end
+    -- env.luau's in-memory store is no disk: the log must not claim to be saved there
+    local virtual = type(getgenv) == "function" and getgenv().KyubiVirtualFS == true
+    local function available(fn) return not virtual and type(fn) == "function" and fn or nil end
 
     local redact = Redact.new()
     local seen = setmetatable({}, { __mode = "k" })

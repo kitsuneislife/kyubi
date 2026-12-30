@@ -236,6 +236,10 @@ return function(ctx)
 					delfile(RESUME_FILE)
 				end
 			end)
+			pcall(function()
+				ctx.hub.recorder:log("info", "script", "leaving for another server: %s", state.Name)
+				ctx.hub.saveLog(true) -- nothing runs here once the teleport is done
+			end)
 		end))
 	end
 
