@@ -79,6 +79,7 @@ return {
                 require("./farm/queue"),
                 require("./side-quests"),
                 require("./reroll"),
+                require("./live-options"),
                 require("./options"),
             }) do
                 load(ctx)

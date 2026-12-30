@@ -340,9 +340,6 @@ return function(ctx)
 			usePlan(action)
 		end
 
-		ctx.spawnLoop("RerollFarm", function()
-			step()
-			task.wait(1)
-		end)
+		ctx.scheduler:add({ name = "RerollFarm", rate = 1, run = step })
 	end)() end
 end

@@ -899,13 +899,9 @@ return function(ctx)
 					Tooltip  = "Capped within safe sprint speed limits.",
 				})
 
-				local initDestList = (Movement and type(Movement.refreshDestinations) == "function")
-					and Movement.refreshDestinations()
-					or { "[Quest] Current Objective" }
-
-				local ddDest = gbTravel:AddDropdown("MoveTravelTarget", {
+				gbTravel:AddDropdown("MoveTravelTarget", {
 					Text       = "Destination",
-					Values     = initDestList,
+					Values     = ctx.settings.labels("MoveTravelTarget"),
 					Default    = ctx.settings.controlValue("MoveTravelTarget"),
 					Searchable = true,
 					Tooltip    = "Pick your current quest, Black Market broker, shopkeeper, story NPC, or shrine.",
@@ -953,16 +949,7 @@ return function(ctx)
 					Text    = "Refresh List",
 					Tooltip = "Rescan nearby NPCs, shops, and shrines.",
 					Func    = function()
-						if Movement and type(Movement.refreshDestinations) == "function" then
-							local updated = Movement.refreshDestinations()
-							if ddDest and type(ddDest.SetValues) == "function" then
-								pcall(ddDest.SetValues, ddDest, updated)
-								if ddDest.Value == nil and updated[1] and type(ddDest.SetValue) == "function" then
-									pcall(ddDest.SetValue, ddDest, updated[1])
-								end
-							end
-							notify("Destinations Updated", ("Found %d destinations."):format(#updated), 2.5)
-						end
+						notify("Destinations Updated", ("Found %d destinations."):format(ctx.settings.refreshDestinations()), 2.5)
 					end,
 				})
 
