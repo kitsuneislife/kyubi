@@ -52,6 +52,7 @@ type Data = {
 	_counted: boolean, -- this raid's result is in the record
 	_wasIn: boolean,
 	_yielded: boolean, -- its turn is over
+	_begun: boolean, -- the last step was inside a raid
 	_ready: Readiness.Memory,
 	_readyText: string,
 	_text: string,
@@ -261,6 +262,7 @@ function AutoRaid.new(services: Services): AutoRaid
 		_counted = false,
 		_wasIn = false,
 		_yielded = false,
+		_begun = false,
 		_ready = Readiness.new(),
 		_readyText = "Getting ready for a raid",
 		_text = "Going to the raid",
@@ -412,6 +414,12 @@ function AutoRaid.start(self: AutoRaid)
 end
 
 function AutoRaid.step(self: AutoRaid, dt: number): Machine.Status
+	local committed = self:committed()
+	if committed and not self._begun and self._machine:status().phase == "retrying" then
+		self._machine:stop("it began meanwhile") -- no waiting out a retry with enemies around
+		self._machine:start()
+	end
+	self._begun = committed
 	return self._machine:step(self._facts, dt)
 end
 

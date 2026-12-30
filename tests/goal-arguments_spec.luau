@@ -102,6 +102,13 @@ test("empty plans say why", function()
 	eq(resolve("dance").reason, "There is no goal called dance")
 end)
 
+test("jobs in the player's order get vouched first, unless turned off", function()
+	local jobs = { FarmQueue = { "raid", "jobs" }, FarmQueueOn = { raid = true, jobs = true }, FarmAutoVouch = true }
+	eq(table.concat(resolve("custom", jobs).order, " "), "vouch raid jobs")
+	jobs.FarmAutoVouch = false
+	eq(table.concat(resolve("custom", jobs).order, " "), "raid jobs")
+end)
+
 print(string.format("goal-arguments_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("goal-arguments_spec failed", 0)

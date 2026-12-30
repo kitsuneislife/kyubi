@@ -249,6 +249,34 @@ test("no goal ever writes a setting", function()
 	end
 end)
 
+test("a quest that needs a raid puts one before the quests, for one run", function()
+	local world = setup({ FarmGoal = "custom", FarmQueue = { "quests" }, FarmQueueOn = { quests = true } })
+	world.services.questNeedsRaid = function()
+		return world.needsRaid == true
+	end
+	world.goals:start()
+	eq(world.run(1).activity, "quests")
+	eq(world.goals:wants("raid"), false)
+	world.needsRaid = true
+	eq(world.run(2).activity, "raid")
+	eq(world.goals:wants("raid"), true)
+	world.goals:stop("Off")
+	eq(world.goals:wants("raid"), false, "stopped")
+end)
+
+test("a raid the plan drops is finished, not only defended", function()
+	local world = setup({ FarmGoal = "custom", FarmQueue = { "raid", "nearby" }, FarmQueueOn = { raid = true, nearby = true } })
+	world.goals:start()
+	world.committed = "raid"
+	world.run(1)
+	world.settings.FarmQueueOn = { nearby = true }
+	local status = world.run(2)
+	eq(status.state, "finishing")
+	eq(status.activity, "raid")
+	world.committed = nil
+	eq(world.run(2).activity, "nearby")
+end)
+
 print(`{passed} passed, {failed} failed`)
 if failed > 0 then
 	error("specs failed", 0)

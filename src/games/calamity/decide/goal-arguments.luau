@@ -27,6 +27,9 @@ local GoalArguments = {}
 local function customOrder(get: Get): { string }
 	local order: { string } = {}
 	local on = get("FarmQueueOn")
+	if on.jobs and get("FarmAutoVouch") == true then
+		table.insert(order, "vouch") -- the phone stops ringing until someone vouches
+	end
 	for _, id in get("FarmQueue") do
 		if on[id] and not table.find(order, id) then
 			table.insert(order, id)

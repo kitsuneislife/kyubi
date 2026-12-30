@@ -33,6 +33,7 @@ export type Services = {
 	activities: { any },
 	hands: any,
 	level: () -> number,
+	questNeedsRaid: (() -> boolean)?, -- a side quest waits for a raid
 	onError: ((id: string, err: any) -> ())?,
 }
 
@@ -181,16 +182,26 @@ function Goals._limit(self: Goals): string?
 end
 
 function Goals._replan(self: Goals)
-	local goal = self._s.get("FarmGoal")
-	if goal ~= self._goal then
-		self._goal = goal
-		local committed = self:_committed()
-		self._finish = if goal ~= "off" and committed ~= nil and committed == self._active then committed else nil
+	self._goal = self._s.get("FarmGoal")
+	local active = self._active
+	local wanted = active ~= nil and self._enabled[active] == true
+	local plan = GoalArguments.resolve(self._s.get, self._s.reroll)
+	local quests = table.find(plan.order, "quests")
+	if quests and self._s.questNeedsRaid and self._s.questNeedsRaid() and not table.find(plan.order, "raid") then
+		plan.order = table.clone(plan.order)
+		table.insert(plan.order, quests, "raid")
+		plan.arguments.raid = { runs = 1, turn = true }
 	end
-	self._plan = GoalArguments.resolve(self._s.get, self._s.reroll)
+	self._plan = plan
 	table.clear(self._enabled)
-	for _, id in self._plan.order do
+	for _, id in plan.order do
 		self._enabled[id] = true
+	end
+	-- a raid or job the plan no longer has is finished first
+	if self._goal == "off" then
+		self._finish = nil
+	elseif wanted and active and not self._enabled[active] and active == self:_committed() then
+		self._finish = active
 	end
 end
 
@@ -237,7 +248,10 @@ function Goals._turn(self: Goals, id: string?, now: number)
 	local activity: any = self._byId[id]
 	local since = self._turnSince or now
 	self._turnSince = since
-	local busy = if activity.busy then activity:busy() else self._s.hands.fighting()
+	local busy = self._s.hands.fighting()
+	if activity.busy then
+		busy = ask(activity, "busy") == true
+	end
 	if (self._wasBusy and not busy) or now - since >= MAX_TURN then
 		self._turnSince = nil
 		raid:newTurn()
@@ -254,7 +268,7 @@ function Goals._pick(self: Goals, dt: number, now: number)
 		if not id or not try then
 			break
 		end
-		local ran, reason = (try :: any)(activity, dt)
+		local ran, reason = ask(activity, "try", dt)
 		if ran then
 			break
 		end
@@ -341,6 +355,11 @@ function Goals.step(self: Goals, dt: number)
 		return
 	end
 	self:_pick(dt, now)
+end
+
+-- Is this activity in the plan that runs now?
+function Goals.wants(self: Goals, id: string): boolean
+	return self._running and self._enabled[id] == true
 end
 
 function Goals.running(self: Goals): boolean

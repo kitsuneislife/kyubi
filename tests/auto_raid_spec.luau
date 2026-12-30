@@ -248,6 +248,19 @@ test("a raid that never ends says how to leave", function()
 		or string.find(world.auto:status().why or "", "menu", 1, true) ~= nil, true, world.auto:status().text)
 end)
 
+test("a raid that opens during a retry is played at once", function()
+	local world = setup()
+	world.ring, world.ringGap = 1, 2
+	for _ = 1, 600 do
+		world.run(0.1)
+		if world.auto:status().phase == "retrying" then break end
+	end
+	eq(world.auto:status().phase, "retrying")
+	world.id, world.live, world.foes = "pit", { state = "fight", wave = 1 }, { { key = "a", at = 1, health = 1, gap = 5 } }
+	world.run(0.5)
+	eq(world.auto:status().phase, "running", world.auto:status().text)
+end)
+
 print(`{passed} passed, {failed} failed`)
 if failed > 0 then
 	error("specs failed", 0)

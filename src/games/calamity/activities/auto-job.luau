@@ -46,6 +46,7 @@ type Data = {
 	_ready: Readiness.Memory,
 	_readyText: string,
 	_whileWaiting: boolean,
+	_begun: boolean, -- the last step was inside a job
 }
 export type AutoJob = typeof(setmetatable({} :: Data, AutoJob))
 
@@ -173,6 +174,7 @@ function AutoJob.new(services: Services): AutoJob
 		_ready = Readiness.new(),
 		_readyText = "Getting ready for a job",
 		_whileWaiting = false,
+		_begun = false,
 	} :: Data, AutoJob)
 	self._machine = Machine.new({
 		name = "Auto job",
@@ -284,6 +286,12 @@ function AutoJob.start(self: AutoJob)
 end
 
 function AutoJob.step(self: AutoJob, dt: number): Machine.Status
+	local committed = self:committed()
+	if committed and not self._begun and self._machine:status().phase == "retrying" then
+		self._machine:stop("it began meanwhile") -- no waiting out a retry with enemies around
+		self._machine:start()
+	end
+	self._begun = committed
 	return self._machine:step(self._facts, dt)
 end
 
