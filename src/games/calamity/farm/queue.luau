@@ -375,14 +375,17 @@ return function(ctx)
 			now = now,
 			wantsEnergy = Moves.wantsEnergy(profile, ctx.Character.moveSettings()),
 			unpaid = now - (farm.moveUnpaidAt or -math.huge) < 10, -- the last fight ran out for some move
-			busy = getActivePickupCar() ~= nil or Movement.isLocalInCombat(myChar) or Automation.shouldYieldToDefense(now),
+			busy = getActivePickupCar() ~= nil or RaidHelper.isActive() or farm.phoneRingPending
+				or Movement.isLocalInCombat(myChar) or Automation.shouldYieldToDefense(now),
 		}, sustainState.charge or {})
 		if charge then
 			farm.chargingCeNow = true
 			dismountUnderneathIfNeeded(myChar, myHrp)
 			Movement.setFarmDriving(false)
 			GameAdapter.setHoldAction("Charge", true)
-			Automation.status = ("Charging cursed energy (%d%%)"):format(math.floor(profile.energyNow / (profile.energyMax or 100) * 100))
+			Automation.status = if profile.energyMax
+				then ("Charging cursed energy (%d%%)"):format(math.floor(profile.energyNow / profile.energyMax * 100))
+				else "Charging cursed energy"
 			return
 		end
 		stopChargingCe()

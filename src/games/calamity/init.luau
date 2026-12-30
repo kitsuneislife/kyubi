@@ -17,6 +17,7 @@ return {
                 require("./config"),
                 require("./lifecycle"),
                 require("./adapters"),
+                require("./adapters/holds"),
                 require("./adapters/profile"),
                 require("./adapters/targets"),
                 require("./animations"),

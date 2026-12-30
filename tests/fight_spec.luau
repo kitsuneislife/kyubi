@@ -156,6 +156,15 @@ test("steps out of danger and comes back", function()
 	eq(world.run(0.3), "Fighting Fly Head, 80% HP")
 end)
 
+test("does not go back in while the danger lasts", function()
+	local world = setup({ inDanger = true, dangerLasts = true })
+	world.run(0.3)
+	world.s.inDanger = false -- out of it by now
+	eq(world.run(2), "Stepping out of danger")
+	world.s.dangerLasts = false
+	eq(world.run(0.3), "Fighting Fly Head, 80% HP")
+end)
+
 test("finishes a downed enemy, and gives up after a while", function()
 	local world = setup({ downed = true, distance = 4 })
 	eq(world.run(1), "Finishing Fly Head")

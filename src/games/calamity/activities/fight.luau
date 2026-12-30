@@ -37,6 +37,7 @@ export type Snapshot = {
 	health: number, -- percent
 	now: number,
 	inDanger: boolean, -- inside a burst or burning ground around the enemy
+	dangerLasts: boolean, -- it is still there, wherever we stand
 	rolling: boolean, -- a dodge roll moves the character
 	defending: boolean,
 	countering: boolean, -- the enemy would answer a hit
@@ -45,7 +46,7 @@ export type Snapshot = {
 	drawn: boolean,
 	staggered: boolean, -- by our parry
 	feintReady: boolean,
-	noDamageFor: number, -- seconds, without the time spent defending
+	noDamageFor: number, -- seconds of fighting, so without travel, retreats and defending
 	-- limits from AC_LIMITS.automation and the game
 	stuckAfter: number,
 	criticalGap: number,
@@ -66,16 +67,19 @@ local function due(ctx: any, action: string, gap: number, now: number): boolean
 	return true
 end
 
--- True once the weapon is out, or when it will not come out at all
+-- True once the weapon is out, or when it will not come out at all, which holds for the whole life
 local function drawn(ctx: any, s: Snapshot): boolean
 	if s.drawn then
-		ctx.drawSince = nil
+		ctx.drawSince, ctx.neverDraws = nil, false
+		return true
+	elseif ctx.neverDraws then
 		return true
 	elseif s.defending or not s.canAct then
 		return false
 	end
 	ctx.drawSince = ctx.drawSince or s.now
 	if s.now - ctx.drawSince >= DRAW_MAX then
+		ctx.neverDraws = true
 		return true
 	end
 	if due(ctx, "draw", DRAW_GAP, s.now) then
@@ -94,7 +98,7 @@ local function attack(ctx: any, s: Snapshot, lease: Arbiter.Lease?)
 	end
 	if s.staggered and s.distance <= CRITICAL_REACH and due(ctx, "critical", s.criticalGap, s.now) then
 		ctx.hands.critical()
-	elseif ctx.hands.move(s) then
+	elseif s.distance <= FIGHT_REACH and ctx.hands.move(s) then
 		return
 	elseif
 		-- Without Feint a punch can't be cancelled into a block
@@ -115,7 +119,7 @@ local function hold(ctx: any, s: Snapshot)
 end
 
 local function stateFor(state: string, s: Snapshot): string
-	if s.inDanger and not s.rolling then
+	if (s.inDanger or (state == "SteppingOut" and s.dangerLasts)) and not s.rolling then
 		return "SteppingOut"
 	elseif s.distance > (if state == "Approaching" then FIGHT_REACH else FIGHT_LEAVE) then
 		return "Approaching"
@@ -183,10 +187,13 @@ local DEFINITION: Machine.Definition = {
 		SteppingOut = {
 			text = "Stepping out of danger",
 			timeout = STEP_OUT_TIMEOUT,
-			onTimeout = "Fighting",
+			onTimeout = "SteppingOut", -- the danger has its own end
 			need = NEED,
 			want = WANT,
-			step = function(ctx, s)
+			step = function(ctx, s, _, lease)
+				if not s.inDanger then
+					attack(ctx, s, lease) -- moves reach the enemy from the edge
+				end
 				ctx.hands.stepOut(s)
 			end,
 		},
@@ -233,7 +240,7 @@ Fight.DEFINITION = DEFINITION
 export type Options = { arbiter: Arbiter.Arbiter, hands: Hands }
 
 function Fight.new(options: Options): any
-	local context = { hands = options.hands, at = {}, drawSince = nil, travel = nil, travelText = nil }
+	local context = { hands = options.hands, at = {}, drawSince = nil, neverDraws = false, travel = nil, travelText = nil }
 	return setmetatable({
 		_context = context,
 		_machine = Machine.new(DEFINITION, options.arbiter, context),
@@ -257,6 +264,14 @@ function Fight.step(self: any, snapshot: Snapshot, dt: number): (boolean, Machin
 		return false, status
 	end
 	return true, status
+end
+
+function Fight.isFighting(self: any): boolean
+	return self._machine:status().state == "Fighting"
+end
+
+function Fight.newLife(self: any)
+	self._context.neverDraws = false
 end
 
 function Fight.stop(self: any)

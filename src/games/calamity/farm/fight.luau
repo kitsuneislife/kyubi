@@ -1,6 +1,7 @@
 -- Runs activities/fight for the farm: reads the enemy and the character, and presses the buttons.
 return function(ctx)
 	local Fight = require("../activities/fight")
+	local Moves = require("../decide/moves")
 	local Spacing = require("../decide/spacing")
 	local farm = ctx.farm
 	local Workspace = game:GetService("Workspace")
@@ -17,16 +18,20 @@ return function(ctx)
 
 	local EXECUTE_GAP = 0.65
 	local ASIDE_SEC, SPARE_SEC = 8, 30
+	local GAP_SEC = 0.5 -- something else had the character in between
 	local APPROACH_REACH = 20
 	local CROWD_RADIUS, CROWD_EVERY = 14, 0.25
+	-- Out of the crowd so that it strings out, then back: a crowd that follows as one must still be fought
+	local CROWD_OUT_SEC, CROWD_CYCLE_SEC = 3, 8
 	local STYLES = {
 		["Stay Behind"] = "behind", ["Stay Below"] = "below", ["Hover Above"] = "above", ["Circle Around"] = "circle",
 	}
 
 	-- What this tick is about; the hands read it
 	local at = { char = nil, hrp = nil, target = nil, root = nil, dt = 0, now = 0, defense = nil }
-	local bestHealth, lastDropAt = math.huge, 0
+	local bestHealth, lastDropAt, lastTickAt = math.huge, 0, 0
 	local crowd, crowdAt = {}, 0
+	local steppedOutAt = -math.huge
 
 	local function setting(id)
 		return ctx.store and ctx.store:get(id)
@@ -69,9 +74,19 @@ return function(ctx)
 		pcall(function() camera.CFrame = CFrame.lookAt(camera.CFrame.Position, at.root.Position) end)
 	end
 
+	-- Whether to leave the crowd. Only for who can't guard or falls to a few hits
+	local function leavesCrowd(profile, target)
+		if not (profile.fragile or profile.guard == "refused") or not Spacing.crowdSide(target, crowdNear(target)) then
+			return false
+		end
+		if at.now - steppedOutAt >= CROWD_CYCLE_SEC then steppedOutAt = at.now end
+		return at.now - steppedOutAt < CROWD_OUT_SEC
+	end
+
 	local function stand(s)
 		local where = style()
 		local target = at.root.Position
+		local profile = ctx.Character.profile()
 		local point, below = Spacing.standPoint({
 			style = where,
 			distance = setting("FarmDistance") or tonumber(S.farm.distance) or 5,
@@ -81,6 +96,9 @@ return function(ctx)
 			floorY = AC_LIMITS.automation.voidFloorY or -180,
 			downed = s.downed,
 			crowd = crowdNear(target),
+			stepOut = leavesCrowd(profile, target),
+			between = profile.fragile and not (s.feintReady or s.staggered)
+				and not Moves.hasReady(profile, ctx.Character.moveSettings()),
 		})
 		if below then
 			farm.underneathActive = true
@@ -132,6 +150,10 @@ return function(ctx)
 		},
 	})
 
+	ctx.regConn(ctx.LocalPlayer.CharacterAdded:Connect(function()
+		fight:newLife()
+	end))
+
 	local ids, lastId = setmetatable({}, { __mode = "k" }), 0
 
 	-- Attacks one enemy for this tick. Returns false when it is no longer worth it
@@ -151,9 +173,10 @@ return function(ctx)
 			crowdAt = 0
 		elseif health < bestHealth - 0.5 then
 			bestHealth, lastDropAt = health, now
-		elseif defending then
-			lastDropAt += dt -- time spent defending doesn't count
+		elseif defending or now - lastTickAt > GAP_SEC or not fight:isFighting() then
+			lastDropAt += now - lastTickAt -- only time spent hitting it counts
 		end
+		lastTickAt = now
 
 		local downed = farm.isDownedExecuteTarget(target, health)
 		if downed and sustainState.spareDowned then
@@ -165,6 +188,8 @@ return function(ctx)
 		at.defense = GameAdapter.getDefenseState()
 		local distance = (root.Position - myHrp.Position).Magnitude
 		local zone = ParryEngine.dangerZones[target]
+		local dangerLasts = zone ~= nil and now < zone.till
+			and now - (GameAdapter.lastDashFireAt or 0) >= limits.dodgeYieldSec
 		local keep, status = fight:step({
 			enemy = target,
 			id = ids[target],
@@ -172,8 +197,8 @@ return function(ctx)
 			distance = distance,
 			health = math.clamp(health / math.max(maxHealth, 1) * 100, 0, 100),
 			now = now,
-			inDanger = zone ~= nil and now < zone.till and distance < zone.radius + 3
-				and now - (GameAdapter.lastDashFireAt or 0) >= limits.dodgeYieldSec,
+			inDanger = dangerLasts and distance < zone.radius + 1,
+			dangerLasts = dangerLasts,
 			rolling = reason == "rolling",
 			defending = defending == true,
 			countering = ParryEngine.isInCounterStance(target, now) == true,

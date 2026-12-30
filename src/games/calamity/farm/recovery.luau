@@ -72,15 +72,31 @@ return function(ctx)
 		recover:stop()
 	end
 
+	-- What there was when hiding healed nothing. Until that changes, fighting on beats hiding for ever,
+	-- except on the last life
+	local gaveUpWith = nil
+	local HEALTH_CHANGED = 10 -- percent
+	local function bandages(profile)
+		return profile.items and profile.items.Bandage or 0
+	end
+	local function isHopeless(health, profile)
+		if gaveUpWith and (health >= gaveUpWith.health + HEALTH_CHANGED or bandages(profile) > gaveUpWith.bandages) then
+			gaveUpWith = nil
+		end
+		return gaveUpWith ~= nil and not profile.lastLife
+	end
+
 	-- Returns true while the character is getting away or healing, so nothing else may use it
 	function farm.stepRecovery(myChar, myHrp, myHum, canRest, dt, now)
 		frame.char, frame.hrp, frame.dt, frame.now = myChar, myHrp, dt, now
+		local health, profile = myHum.Health / math.max(myHum.MaxHealth, 1) * 100, ctx.Character.profile()
+		if isHopeless(health, profile) then return false end
 		local result, status = recover:step({
-			health = myHum.Health / math.max(myHum.MaxHealth, 1) * 100,
+			health = health,
 			inCombat = Movement.isLocalInCombat(myChar),
 			knocked = myChar:GetAttribute("KnockedDown") == true,
 			canRest = canRest,
-			profile = ctx.Character.profile(),
+			profile = profile,
 			settings = {
 				retreat = setting("FarmRetreatHp"), rest = setting("FarmRestHp"), back = setting("FarmReturnHp"),
 			},
@@ -90,8 +106,11 @@ return function(ctx)
 			anchor = nil
 			return false
 		elseif result == "gaveUp" then
-			ctx.notify("Low Health", "Nothing is healing you. Get bandages, or turn the farm off for a while.", 6)
-			return false -- still in a fight, it hides again on the next frame
+			if not gaveUpWith then
+				ctx.notify("Low Health", "Nothing is healing you. Get bandages, or turn the farm off for a while.", 6)
+			end
+			gaveUpWith = { health = health, bandages = bandages(profile) }
+			return false
 		end
 		Movement.setFarmDriving(false) -- the travel service moves the character now, not the farm
 		if recover:isResting() then farm.dismountUnderneathIfNeeded(myChar, myHrp) end

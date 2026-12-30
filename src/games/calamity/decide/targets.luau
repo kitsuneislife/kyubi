@@ -158,14 +158,16 @@ end
 export type PickOptions = { radius: number, wantsGroups: boolean?, current: any?, onlyHurtUs: boolean? }
 
 -- The best candidate. The current target is kept within 45 studs, and beyond that until another is
--- 25% better. onlyHurtUs is self-defense: being the closest player proves nothing (G18).
+-- 25% better. onlyHurtUs is self-defense: being the closest player proves nothing (G18). It still
+-- finishes the current one, which may not have landed a hit for a while.
 function Targets.pick(candidates: { Candidate }, options: PickOptions): Candidate?
 	local best: Candidate?, bestScore = nil, math.huge
 	local current: Candidate?, currentScore = nil, math.huge
 	for _, candidate in candidates do
-		if candidate.distance <= options.radius and (not options.onlyHurtUs or candidate.hurtUs) then
+		local isCurrent = options.current ~= nil and candidate.id == options.current
+		if candidate.distance <= options.radius and (not options.onlyHurtUs or candidate.hurtUs or isCurrent) then
 			local score = Targets.score(candidate, options.wantsGroups)
-			if options.current ~= nil and candidate.id == options.current then
+			if isCurrent then
 				current, currentScore = candidate, score
 			end
 			if score < bestScore then

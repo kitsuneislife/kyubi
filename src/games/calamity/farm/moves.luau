@@ -19,6 +19,10 @@ return function(ctx)
 	local fired = nil -- { tool, name, at, energy, cost }
 	local showsCooldown = {} -- [move name] = true once the game showed a cooldown for it
 
+	ctx.regConn(LocalPlayer.CharacterAdded:Connect(function()
+		memory, fired, showsCooldown = Moves.missMemory(), nil, {}
+	end))
+
 	-- Whether the last move worked. A free move that never showed a cooldown can't be told, and passes
 	local function settleLast(defState, now)
 		if not fired then return end
@@ -70,7 +74,10 @@ return function(ctx)
 
 		local profile = ctx.Character.profile()
 		local inJob = missionState.active == true
-		local enemies, bystander = lookAround(target, targetPos, myChar, inJob or farm.RaidHelper.isActive(), now)
+		local enemies, bystander = 1, false
+		if Moves.hasReady(profile, settings) then
+			enemies, bystander = lookAround(target, targetPos, myChar, inJob or farm.RaidHelper.isActive(), now)
+		end
 		local move, _, unpaid = Moves.pickMove(profile, {
 			now = now,
 			inJob = inJob,
