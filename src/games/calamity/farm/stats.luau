@@ -1,4 +1,6 @@
--- Spends stat points.
+-- Spends stat points at a shrine, and unlocks every shrine.
+local Ladder = require("../../../core/ladder")
+
 return function(ctx)
 	local farm = ctx.farm
 	local Workspace = game:GetService("Workspace")
@@ -20,6 +22,8 @@ return function(ctx)
 	-- ========================================================================
 	-- SHRINE AUTO-STATS & 1-CLICK SHRINE UNLOCKER (EC-071..EC-080)
 	-- ========================================================================
+	local SHRINE_TRIP_SEC = 35 -- then the next shrine gets its turn
+	local shrineRunActive = false
 	local STAT_CASCADE_ORDER = { "Strength", "Defense", "Agility", "Intelligence", "Barrier" }
 
 	local function pickSpendableStat()
@@ -100,9 +104,11 @@ return function(ctx)
 
 		-- Travel to exact Shrine.KneelOf position (EC-073)
 		if dist > AC_LIMITS.automation.shrineReach then
-			Movement.setFarmDriving(true)
-			Movement.stepTowardPoint(myChar, myHrp, kneelPos + Vector3.new(0, 2.5, 0), S.move.tweenSpeed, dt, 22)
-			Automation.status = ("Visiting Shrine to upgrade %s (%dm)"):format(targetStat, math.floor(dist + 0.5))
+			local _, text = Movement.farmTravel({
+				kind = "point", key = "stat shrine", label = "a shrine to upgrade " .. targetStat, at = kneelPos,
+				reach = AC_LIMITS.automation.shrineReach, height = 2.5, lift = 22, speed = S.move.tweenSpeed,
+			})
+			Automation.status = text
 			return true
 		end
 
@@ -161,12 +167,53 @@ return function(ctx)
 		return true
 	end
 
-	-- 1-Click Unlock All Shrines utility button action
+	-- Flies to one shrine and kneels there; true when the game answered with Kneeling.
+	local function unlockShrine(item, status)
+		local errand = ctx.newErrand(Movement.SHRINES, Ladder.ERRAND, "you are unlocking shrines")
+		local startedAt, arrived = os.clock(), false
+		while Automation.unlockingShrine and isAliveEpoch() and os.clock() - startedAt < SHRINE_TRIP_SEC do
+			local ch = GameAdapter.getLocalCharacter()
+			if not ch or Movement.isLocalInCombat(ch) then
+				Automation.unlockingShrine = false
+				break
+			end
+			local state, text = errand:step({
+				kind = "point", label = item.title, at = item.pos, reach = 3.4, height = 2.5, lift = 24,
+				speed = S.move.tweenSpeed,
+			})
+			Automation.status = if state == "paused" or state == "waiting" then text else status
+			arrived = state == "arrived"
+			if arrived or state == "aside" then break end
+			task.wait(0.03)
+		end
+		errand:stop()
+		if not arrived then return false end
+
+		local pr = findFirstEnabledPrompt(item.model, "ShrinePrompt") or findFirstEnabledPrompt(item.model, nil)
+		if not pr then return false end
+		farm.shrineKneelOwned = true
+		triggerPromptSafe(pr, os.clock())
+		local waitK = os.clock()
+		while isAliveEpoch() and LocalPlayer:GetAttribute("Kneeling") == nil and (os.clock() - waitK) < 2.6 do
+			task.wait(0.1)
+		end
+		if LocalPlayer:GetAttribute("Kneeling") == nil then
+			farm.shrineKneelOwned = false
+			return false
+		end
+		task.wait(0.45)
+		leaveShrineIfOwned()
+		task.wait(0.7)
+		return true
+	end
+
+	-- 1-Click Unlock All Shrines utility button action; pressed again, it stops
 	function Automation.unlockAllShrines()
 		if Automation.unlockingShrine then
-			ctx.notify("Shrine Unlocker", "Already unlocking shrines...", 2.5)
+			Automation.unlockingShrine = false
 			return
 		end
+		if shrineRunActive then return end -- the last run is still leaving its shrine
 		if ctx.StaffPaused then
 			ctx.notify("Paused", "Paused while a moderator is in the server.", 3)
 			return
@@ -197,44 +244,21 @@ return function(ctx)
 		end
 
 		Automation.unlockingShrine = true
-		ctx.notify("Unlocking Shrines", ("Visiting %d undiscovered shrines..."):format(#shrines), 3.5)
+		shrineRunActive = true
+		Movement.setFarmDriving(false) -- the queue waits until the shrines are done
+		ctx.notify("Unlocking Shrines", ("Visiting %d undiscovered shrines. Press again to stop."):format(#shrines), 3.5)
 		regTask(task.spawn(function()
 			local unlocked = 0
 			for idx, item in ipairs(shrines) do
 				if not isAliveEpoch() or not Automation.unlockingShrine or ctx.StaffPaused then break end
-				local t0 = os.clock()
-				while isAliveEpoch() and Automation.unlockingShrine and (os.clock() - t0) < 35 do
-					local c, h = GameAdapter.getLocalCharacter()
-					if not c or not h or Movement.isLocalInCombat(c) then break end
-					Movement.setFarmDriving(true)
-					local arrived = Movement.stepTowardPoint(c, h, item.pos + Vector3.new(0, 2.5, 0), S.move.tweenSpeed, 0.03, 24)
-					Automation.status = ("Unlocking %s (%d/%d)"):format(item.title, idx, #shrines)
-					if arrived then break end
-					task.wait(0.03)
-				end
-				Movement.setFarmDriving(false)
-				local pr = findFirstEnabledPrompt(item.model, "ShrinePrompt") or findFirstEnabledPrompt(item.model, nil)
-				if pr then
-					farm.shrineKneelOwned = true
-					triggerPromptSafe(pr, os.clock())
-					local waitK = os.clock()
-					while isAliveEpoch() and LocalPlayer:GetAttribute("Kneeling") == nil and (os.clock() - waitK) < 2.6 do
-						task.wait(0.1)
-					end
-					if LocalPlayer:GetAttribute("Kneeling") ~= nil then
-						unlocked = unlocked + 1
-						task.wait(0.45)
-						leaveShrineIfOwned()
-						task.wait(0.7)
-					else
-						farm.shrineKneelOwned = false
-					end
+				if unlockShrine(item, ("Unlocking shrines, %d of %d"):format(idx, #shrines)) then
+					unlocked = unlocked + 1
 				end
 			end
-			Movement.setFarmDriving(false)
 			Automation.unlockingShrine = false
+			shrineRunActive = false
 			Automation.status = "Idle"
-			ctx.notify("Shrines Unlocked", ("Unlocked %d shrines for fast travel."):format(unlocked), 4)
+			ctx.notify("Shrines Unlocked", ("Unlocked %d of %d shrines for fast travel."):format(unlocked, #shrines), 4)
 		end))
 	end
 
