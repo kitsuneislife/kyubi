@@ -126,7 +126,7 @@ function Facts.modules(world)
 		end,
 	}
 
-	modules["Titan.Guard"] = {}
+	modules["Titan.Guard"] = { Knobs = { PerfectWindow = 0.10 } }
 	modules["Titan.PerfectDodge"] = {}
 	modules["Titan.WeaponStats"] = {}
 	modules["Titan.Flow"] = {}
@@ -140,7 +140,7 @@ function Facts.modules(world)
 			return data.safeZone ~= nil and data.safeZone(at) or false
 		end,
 	}
-	modules["Titan.Config"] = { CursedEnergy = { Costs = data.costs } }
+	modules["Titan.Config"] = { CursedEnergy = { Costs = data.costs }, Heavenly = { Passives = { Parry = 0.25 } } }
 	modules["Titan.Shrine"] = {
 		KneelOf = function(shrine)
 			return world.tree.get(world.tree.get(shrine, "PrimaryPart"), "CFrame") * CFrame.new(0, 0, 4)

@@ -142,6 +142,11 @@ return function(ctx)
 			end
 			return "player", S.parry.parryPlayers == true
 		end
+		-- What a player summoned counts as that player, and so does a summon whose owner can't be told
+		local owner = GameAdapter.ownerOf(model)
+		if owner == "player" or (owner == "unknown" and model:GetAttribute("RaidFoe") == nil) then
+			return "player_summon", S.parry.parryPlayers == true
+		end
 
 		-- Filter out friendly NPCs, shops, civilians, escorts, witnesses & peaceful Kaisen townsfolk
 		for _, tag in ipairs(FRIENDLY_TAGS) do

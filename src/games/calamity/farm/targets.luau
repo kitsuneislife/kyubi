@@ -2,15 +2,16 @@
 return function(ctx)
 	local farm = ctx.farm
 	local RejectionMemo = require("./rejection-memo")
-	local Players = game:GetService("Players")
+	local Moves = require("../decide/moves")
+	local Targets = require("../decide/targets")
 	local Workspace = game:GetService("Workspace")
 	local CollectionService = game:GetService("CollectionService")
 	local LocalPlayer = ctx.LocalPlayer
 	local AC_LIMITS = ctx.AC_LIMITS
 	local GameAdapter = ctx.GameAdapter
-	local myMissionRunId = farm.myMissionRunId
 	local targetBlacklist = farm.targetBlacklist
 	local ikPending = farm.ikPending
+	local ParryEngine = ctx.ParryEngine
 	local missionState = farm.missionState
 
 	-- ========================================================================
@@ -48,88 +49,15 @@ return function(ctx)
 		end
 		local exp = targetBlacklist[model]
 		if exp and now < exp then return false end
-		local questOf = model:GetAttribute("StoryQuestFoe")
-		if questOf ~= nil and questOf ~= LocalPlayer.UserId then return false end -- someone else's quest, pays us nothing
-		if Players:GetPlayerFromCharacter(model) ~= nil then return false end -- PvE farm never attacks players (EC-034)
-		if model:GetAttribute("SpawnProtected") == true
-			or model:GetAttribute("Died") == true
-			or model:GetAttribute("Dead") == true
-		then
-			return false
-		end
-
-		-- Strict Mission Civilian / Witness / Escort Ally / Assessor / Peaceful Kaisen / Story NPC protection (live verified v1304)
-		local faction = tostring(model:GetAttribute("Faction") or "")
-		if faction == "Ally"
-			or faction == "Civilian"
-			or faction == "Friendly"
-			or model:GetAttribute("Civilian") == true
-			or model:GetAttribute("Witness") == true
-			or model:GetAttribute("Ally") == true
-			or model:GetAttribute("Escort") == true
-			or model:GetAttribute("EscortAlly") == true
-			or model:GetAttribute("EscortOf") ~= nil
-			or model:GetAttribute("MissionEscort") ~= nil
-			or model:GetAttribute("EscortKind") ~= nil
-			or model:GetAttribute("Assessor") ~= nil
-			or model:GetAttribute("Friendly") == true
-			or model:GetAttribute("StoryPerson") ~= nil
-			or model:GetAttribute("Disguised") == true
-			or missionState.friendlyModels[model] == true
-		then
-			return false
-		end
-
-		local ownerId = model:GetAttribute("SummonOf") or model:GetAttribute("OwnerId") or model:GetAttribute("OwnerUserId")
-		if ownerId == LocalPlayer.UserId or ownerId == myMissionRunId() then return false end -- EC-032
-
-		if CollectionService:HasTag(model, "WeaponShop_Keeper")
-			or CollectionService:HasTag(model, "FoodShop_Keeper")
-			or CollectionService:HasTag(model, "Tailor_Keeper")
-			or CollectionService:HasTag(model, "BM_Vendor")
-		then
-			return false
-		end
-
-		local isRaidFoe = (model:GetAttribute("RaidFoe") ~= nil)
-		local isBoss = CollectionService:HasTag(model, "Boss")
-			or model:GetAttribute("Boss") ~= nil
-			or model:GetAttribute("BossId") ~= nil
-			or model:GetAttribute("MissionBoss") == true
-			or model:GetAttribute("ChallengeBoss") ~= nil
-			or model:GetAttribute("Mammoth") ~= nil
-			or ((tonumber(model:GetAttribute("KaisenGrade")) or 0) >= 6 and (tonumber(model:GetAttribute("KaisenAggro") or 0) > 0))
-
-		if onlyBosses == "none" and model:GetAttribute("ChallengeBoss") ~= nil then return false end
-		if onlyBosses == true and not isBoss then return false end
-
-		-- Peaceful townsfolk, Jujutsu Tech Instructors & passive Kaisen NPCs (EC-033 + live v1304 Kaisen/Assessor fix)
-		-- Note: RaidFoe enemies (Kukuru Unit, Warehouse Intruders, Raid Curses) carry NoReward=true and are always hostile!
-		if not isBoss and not isRaidFoe then
-			if model:GetAttribute("KaisenFolk") == true and (tonumber(model:GetAttribute("KaisenAggro") or 0) == 0) then
-				return false
-			end
-			if (faction == "Kaisen" or model:GetAttribute("Kaisen") ~= nil)
-				and (tonumber(model:GetAttribute("KaisenAggro") or 0) == 0 or tostring(model:GetAttribute("KaisenState") or "") == "escort")
-			then
-				return false
-			end
-			if model:GetAttribute("NoReward") == true
-				and faction ~= "Curse"
-				and faction ~= "CurseUser"
-				and model:GetAttribute("Curse") ~= true
-				and model:GetAttribute("CurseUser") ~= true
-			then
-				return false
-			end
-		end
+		local hostile, isBoss = Targets.isHostile(
+			GameAdapter.describeEntity(model, missionState.friendlyModels[model] == true), onlyBosses)
+		if not hostile then return false end
 
 		local hrp = GameAdapter.getModelRoot(model)
 		if not hrp or hrp.Position.Y < AC_LIMITS.automation.voidFloorY then return false end -- EC-029
 
 		local curHp, maxHp = getEntityHealth(model)
-		if not curHp or (curHp <= 0 and not isBoss) then return false end
-		if curHp <= 0 then return false end
+		if not curHp or curHp <= 0 then return false end
 
 		return true, hrp, curHp, maxHp, isBoss
 	end
@@ -203,31 +131,74 @@ return function(ctx)
 		return list
 	end
 
-	local function scanNearestEnemy(myChar, refPos, maxRadius, onlyBosses, now)
-		local bestModel, bestHrp, bestHp, bestMaxHp, bestDist = nil, nil, 0, 100, maxRadius or 900
-		local candidates = getEntityCandidates(os.clock())
+	-- Who attacked us: an attack about to land, or a hit nobody announced, charged to the closest enemy
+	local HURT_US_SEC, HIT_MIN, HITTER_REACH = 8, 1.5, 30
+	local hurtUsAt = setmetatable({}, { __mode = "k" })
+	local lastHealth, lastHealthAt = nil, 0
+	local function noteAttackers(myChar, hostiles, now)
+		for _, threat in pairs(ParryEngine.activeThreats) do
+			if threat.attacker and not threat.canceled and (threat.lastDist or math.huge) <= (threat.reach or 9) then
+				hurtUsAt[threat.attacker] = now
+			end
+		end
+		local hum = myChar:FindFirstChildOfClass("Humanoid")
+		local health = hum and hum.Health
+		-- An old reading says nothing about when the health was lost
+		if health and lastHealth and now - lastHealthAt < 1 and lastHealth - health >= HIT_MIN then
+			local root, closest, closestDist = GameAdapter.getModelRoot(myChar), nil, HITTER_REACH
+			for _, foe in ipairs(hostiles) do
+				local dist = root and (foe.hrp.Position - root.Position).Magnitude or math.huge
+				if dist < closestDist then closest, closestDist = foe, dist end
+			end
+			if closest then hurtUsAt[closest.id] = now end
+		end
+		lastHealth, lastHealthAt = health, now
+	end
 
-		local checkVeil = (LocalPlayer:GetAttribute("MissionCallId") ~= nil and tostring(LocalPlayer:GetAttribute("MissionCallId")) ~= "")
-		for _, m in ipairs(candidates) do
+	local function hasAreaMoveReady()
+		local settings = ctx.Character.moveSettings()
+		for _, move in ipairs(ctx.Character.profile().moves) do
+			if move.kind == "area" and move.ready and Moves.isAllowed(move, settings) then return true end
+		end
+		return false
+	end
+
+	local GROUP_RADIUS = 10
+
+	-- onlyHurtUs: self-defense, which leaves alone whoever did not attack
+	local function scanNearestEnemy(myChar, refPos, maxRadius, onlyBosses, now, onlyHurtUs)
+		local callId = LocalPlayer:GetAttribute("MissionCallId")
+		local checkVeil = callId ~= nil and tostring(callId) ~= ""
+		local radius = maxRadius or 900
+		local hostiles = {}
+		for _, m in ipairs(getEntityCandidates(os.clock())) do
 			local ok, hrp, curHp, maxHp, isBoss = isHostilePvETarget(m, myChar, onlyBosses, now)
 			if ok and hrp then
-				if checkVeil and isBlockedByMissionVeil(refPos, hrp.Position) then
-					continue
-				end
-				local d = (hrp.Position - refPos).Magnitude
-				local scoreDist = isBoss and (d * 0.65) or d
-				-- Finish one before starting the next. In a group the others stand closer to us than the one we knocked back
-				if m == farm.engagedTarget then scoreDist = d <= 45 and 0 or scoreDist * 0.45 end
-				if scoreDist < bestDist then
-					bestDist = scoreDist
-					bestModel = m
-					bestHrp = hrp
-					bestHp = curHp
-					bestMaxHp = maxHp
+				local distance = (hrp.Position - refPos).Magnitude
+				if distance <= radius and not (checkVeil and isBlockedByMissionVeil(refPos, hrp.Position)) then
+					hostiles[#hostiles + 1] = {
+						id = m, distance = distance, isBoss = isBoss, downed = isDownedExecuteTarget(m, curHp),
+						hrp = hrp, hp = curHp, maxHp = maxHp, near = 0,
+					}
 				end
 			end
 		end
-		return bestModel, bestHrp, bestHp, bestMaxHp
+
+		noteAttackers(myChar, hostiles, now)
+		local wantsGroups = #hostiles > 1 and hasAreaMoveReady()
+		for _, foe in ipairs(hostiles) do
+			foe.hurtUs = now - (hurtUsAt[foe.id] or -math.huge) <= HURT_US_SEC
+			for _, other in ipairs(wantsGroups and hostiles or {}) do
+				if other ~= foe and (other.hrp.Position - foe.hrp.Position).Magnitude <= GROUP_RADIUS then
+					foe.near += 1
+				end
+			end
+		end
+		local best = Targets.pick(hostiles, {
+			radius = radius, wantsGroups = wantsGroups, current = farm.engagedTarget, onlyHurtUs = onlyHurtUs,
+		})
+		if not best then return nil, nil, 0, 100 end
+		return best.id, best.hrp, best.hp, best.maxHp
 	end
 
 	local function getPrettyEnemyName(model)
