@@ -38,6 +38,9 @@ export type State = {
 	step: ((ctx: any, snapshot: any, dt: number, lease: Arbiter.Lease?) -> ())?,
 	exit: ((ctx: any, why: string) -> ())?, -- release keys and prompts; must not yield
 	progress: ((snapshot: any) -> number?)?, -- distance, enemy HP, wave
+	-- Which way is better: "down" for a distance or HP, "up" for a wave. Then only a new best
+	-- counts. Default "any": every change counts, so standing back and forth is never stuck.
+	progressTo: ("down" | "up" | "any")?,
 	progressStep: number?, -- smallest change that counts, default 1
 	onStall: ((ctx: any, snapshot: any, level: number) -> ())?, -- 1 re-path, 2 change approach
 }
@@ -81,7 +84,8 @@ type MachineData = {
 	_failures: number,
 	_reason: string,
 	_lease: Arbiter.Lease?,
-	_mark: number?, -- last progress that counted
+	_mark: number?, -- last progress that counted; the best one when it has a direction
+	_remark: boolean, -- the first reading after a pause may be worse than the best one
 	_stalled: number,
 	_stallLevel: number,
 	_run: number, -- changes on start and stop, so a step notices a callback stopped it
@@ -101,6 +105,10 @@ local function checkState(def: Definition, name: string, state: State)
 	end
 	if state.terminal then
 		return
+	end
+	local direction = state.progressTo
+	if direction ~= nil and direction ~= "down" and direction ~= "up" and direction ~= "any" then
+		error(where .. " has an unknown progressTo", 4)
 	end
 	local timeout = state.timeout
 	if not timeout or not (timeout > 0 and timeout < math.huge) then
@@ -147,6 +155,7 @@ function Machine.new(def: Definition, arbiter: Arbiter.Arbiter, ctx: any): Machi
 		_reason = "",
 		_lease = nil,
 		_mark = nil,
+		_remark = false,
 		_stalled = 0,
 		_stallLevel = 0,
 		_run = 0,
@@ -174,6 +183,7 @@ function Machine._setState(self: Machine, name: string)
 	self._readyLease = nil
 	self._elapsed = 0
 	self._mark = nil
+	self._remark = false
 	self._stalled = 0
 	self._stallLevel = 0
 end
@@ -303,11 +313,20 @@ end
 
 function Machine._checkProgress(self: Machine, state: State, snapshot: any, dt: number): boolean
 	local value = if state.progress then state.progress(snapshot) else nil
-	if value == nil then
+	if value == nil or value ~= value then
 		return false
 	end
 	local mark = self._mark
-	if mark == nil or math.abs(value - mark) >= (state.progressStep or 1) then
+	local gain = 0
+	if mark then
+		local direction = state.progressTo
+		gain = if direction == "down" then mark - value elseif direction == "up" then value - mark else math.abs(value - mark)
+		if self._remark and gain < 0 then
+			self._mark = value -- moved back during the pause: measure from here
+		end
+	end
+	self._remark = false
+	if mark == nil or gain >= (state.progressStep or 1) then
 		self._mark = value
 		self._stalled = 0
 		self._stallLevel = 0
@@ -410,6 +429,7 @@ function Machine.step(self: Machine, snapshot: any, dt: number): Status
 		if self._run == run then
 			self._ready = self._lease == lease
 			self._readyLease = lease
+			self._remark = true
 		end
 	end
 	-- `enter` may have cost the lease by claiming something itself

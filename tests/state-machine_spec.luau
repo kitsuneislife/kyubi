@@ -493,6 +493,89 @@ test("an exit may stop the machine", function()
 	eq(world.arb:holderOf("move"), nil)
 end)
 
+-- Runs Travel with a progress reading per second and returns the status after them.
+local function progress(change, readings)
+	local levels = 0
+	local world, machine = setup(function(def)
+		local travel = def.states.Travel
+		travel.timeout, travel.progressStep = 600, 2.5
+		travel.progress = function(snapshot)
+			return snapshot.distance
+		end
+		travel.onStall = function()
+			levels += 1
+		end
+		if change then
+			change(travel)
+		end
+	end)
+	machine:start()
+	local status
+	for _, reading in readings do
+		world.snap.distance = reading
+		status = world.run(1)
+	end
+	return status, levels, world
+end
+
+local function readings(count, fn)
+	local list = {}
+	for index = 1, count do
+		list[index] = fn(index)
+	end
+	return list
+end
+
+test("progress has a direction: away or back and forth is standing still", function()
+	local function down(travel)
+		travel.progressTo = "down"
+	end
+	local function up(travel)
+		travel.progressTo = "up"
+	end
+	local away = readings(16, function(index)
+		return 100 + index * 3
+	end)
+	local closer = readings(16, function(index)
+		return 100 - index * 3
+	end)
+	local swinging = readings(18, function(index)
+		return 100 + index % 2 * 3
+	end)
+	eq(progress(down, away).phase, "retrying")
+	eq(progress(down, swinging).phase, "retrying")
+	eq(progress(down, closer).phase, "running")
+	eq(progress(up, closer).phase, "retrying")
+	eq(progress(up, away).phase, "running")
+	eq(progress(nil, swinging).phase, "running", "any change counts when no direction is given")
+	eq(pcall(setup, function(def)
+		def.states.Travel.progressTo = "sideways"
+	end), false)
+end)
+
+test("a reading that is not a number is no reading", function()
+	local list = readings(20, function(index)
+		return if index < 3 then 0 / 0 else 100 - index * 3
+	end)
+	local status, levels = progress(nil, list)
+	eq(status.phase, "running")
+	eq(levels, 0)
+end)
+
+test("after a pause progress is measured from where it goes on", function()
+	local _, levels, world = progress(function(travel)
+		travel.progressTo = "down"
+	end, { 50 })
+	interrupt(world, 0.5)
+	world.snap.distance = 200
+	world.run(1)
+	for _ = 1, 30 do
+		world.snap.distance -= 3
+		eq(world.run(1).phase, "running")
+	end
+	eq(levels, 0)
+end)
+
 print(string.format("state-machine_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("state-machine_spec failed", 0)
