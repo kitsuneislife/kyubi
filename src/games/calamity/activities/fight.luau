@@ -67,16 +67,19 @@ local function due(ctx: any, action: string, gap: number, now: number): boolean
 	return true
 end
 
--- True once the weapon is out, or when it will not come out at all
+-- True once the weapon is out, or when it will not come out at all, which holds for the whole life
 local function drawn(ctx: any, s: Snapshot): boolean
 	if s.drawn then
-		ctx.drawSince = nil
+		ctx.drawSince, ctx.neverDraws = nil, false
+		return true
+	elseif ctx.neverDraws then
 		return true
 	elseif s.defending or not s.canAct then
 		return false
 	end
 	ctx.drawSince = ctx.drawSince or s.now
 	if s.now - ctx.drawSince >= DRAW_MAX then
+		ctx.neverDraws = true
 		return true
 	end
 	if due(ctx, "draw", DRAW_GAP, s.now) then
@@ -95,7 +98,7 @@ local function attack(ctx: any, s: Snapshot, lease: Arbiter.Lease?)
 	end
 	if s.staggered and s.distance <= CRITICAL_REACH and due(ctx, "critical", s.criticalGap, s.now) then
 		ctx.hands.critical()
-	elseif ctx.hands.move(s) then
+	elseif s.distance <= FIGHT_REACH and ctx.hands.move(s) then
 		return
 	elseif
 		-- Without Feint a punch can't be cancelled into a block
@@ -237,7 +240,7 @@ Fight.DEFINITION = DEFINITION
 export type Options = { arbiter: Arbiter.Arbiter, hands: Hands }
 
 function Fight.new(options: Options): any
-	local context = { hands = options.hands, at = {}, drawSince = nil, travel = nil, travelText = nil }
+	local context = { hands = options.hands, at = {}, drawSince = nil, neverDraws = false, travel = nil, travelText = nil }
 	return setmetatable({
 		_context = context,
 		_machine = Machine.new(DEFINITION, options.arbiter, context),
@@ -265,6 +268,10 @@ end
 
 function Fight.isFighting(self: any): boolean
 	return self._machine:status().state == "Fighting"
+end
+
+function Fight.newLife(self: any)
+	self._context.neverDraws = false
 end
 
 function Fight.stop(self: any)

@@ -133,6 +133,10 @@ return function(ctx)
 		},
 	})
 
+	ctx.regConn(ctx.LocalPlayer.CharacterAdded:Connect(function()
+		fight:newLife()
+	end))
+
 	local ids, lastId = setmetatable({}, { __mode = "k" }), 0
 
 	-- Attacks one enemy for this tick. Returns false when it is no longer worth it
