@@ -27,4 +27,39 @@ function RaidList.byId(id: string): Raid?
 	return nil
 end
 
+-- "PitRaid_2" as { pit = true, raid = true }
+local function words(name: string): { [string]: boolean }
+	local set = {}
+	for word in string.gmatch((string.gsub(name, "(%l)(%u)", "%1 %2")), "%a+") do
+		set[string.lower(word)] = true
+	end
+	return set
+end
+
+-- Which of the entrances here is the raid `id`. The ids of the entrances are not confirmed in game,
+-- so `loose` also takes the only one that has the id as a whole word ("ton" is not in "Stone Gate").
+-- Nil when there is none, or more than one could be it.
+function RaidList.entrance(id: string, names: { string }, loose: boolean?): string?
+	for _, name in names do
+		if string.lower(name) == id then
+			return name
+		end
+	end
+	local found: string? = nil
+	for _, name in if loose then names else {} do
+		local has = words(name)
+		local other = false
+		for _, raid in list do
+			other = other or (raid.id ~= id and has[raid.id] == true)
+		end
+		if has[id] and not other and name ~= found then
+			if found then
+				return nil
+			end
+			found = name
+		end
+	end
+	return found
+end
+
 return RaidList

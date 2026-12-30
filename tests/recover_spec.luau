@@ -121,6 +121,20 @@ test("rests out of combat up to 85 without a trip", function()
 	eq(world.trips, 0, "trips")
 end)
 
+test("a rest ends when something better waits, but not when too hurt or when it began there", function()
+	local world = setup({ health = 30, inCombat = false, canRest = true })
+	world.run(1)
+	world.facts.canRest = false -- the car of a job came
+	eq(world.run(1), "recovering", "still too hurt")
+	world.facts.health = 40
+	eq(world.run(1), "fine")
+
+	world = setup({ health = 30, inCombat = false, canRest = false })
+	world.run(1)
+	world.facts.health = 40
+	eq(world.run(1), "recovering", "a rest inside a job goes on")
+end)
+
 test("attacked while resting: fights, or retreats when low", function()
 	local world = setup({ health = 44, inCombat = false })
 	eq(world.run(1), "recovering")

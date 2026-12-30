@@ -65,6 +65,7 @@ export type Foe = {
 	disguised: boolean,
 	run: any,
 	inZone: boolean, -- inside our job's own zone
+	current: boolean?, -- being fought and still close
 }
 
 export type EscortFacts = {
@@ -189,7 +190,7 @@ function JobTarget.verb(pin: Pin, carrying: boolean): Verb
 	return "interact"
 end
 
--- The job's foes, best first: wounded, then nearest. A disguised curse must be proven ours,
+-- The job's foes, best first: the one being fought, then the wounded, then the nearest. A disguised curse must be proven ours,
 -- because another player's job may have one in the same street.
 function JobTarget.foes(foes: { Foe }, run: number, aside: { [string]: number }, now: number): { Foe }
 	local list: { Foe } = {}
@@ -201,6 +202,9 @@ function JobTarget.foes(foes: { Foe }, run: number, aside: { [string]: number },
 		end
 	end
 	table.sort(list, function(a: Foe, b: Foe)
+		if (a.current == true) ~= (b.current == true) then
+			return a.current == true
+		end
 		local hurtA, hurtB = a.health < 1, b.health < 1
 		if hurtA ~= hurtB then
 			return hurtA

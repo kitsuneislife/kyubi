@@ -45,6 +45,7 @@ export type Foe = {
 	health: number, -- 0 to 1
 	onUs: boolean, -- it is attacking us or what we guard
 	boss: boolean,
+	current: boolean?, -- being fought and still close
 }
 
 local RaidFlow = {}
@@ -157,7 +158,8 @@ function RaidFlow.shouldVote(facts: Facts, enabled: boolean, inRest: number, sin
 end
 
 -- Best foe first. In a raid that guards something, foes are judged by how close they are to
--- it; elsewhere the one on us comes first, then the wounded, then the nearest.
+-- it; elsewhere the one on us comes first, then the wounded, then the nearest. The one being fought
+-- is kept: foes in a crowd change places all the time.
 function RaidFlow.order(foes: { Foe }, guards: boolean): { Foe }
 	local function cost(foe: Foe): number
 		local value = if guards
@@ -167,8 +169,13 @@ function RaidFlow.order(foes: { Foe }, guards: boolean): { Foe }
 	end
 	local list = table.clone(foes)
 	table.sort(list, function(a: Foe, b: Foe)
-		if a.onUs ~= b.onUs then
+		local currentA, currentB = a.current == true, b.current == true
+		if not guards and currentA ~= currentB then
+			return currentA
+		elseif a.onUs ~= b.onUs then
 			return a.onUs
+		elseif currentA ~= currentB then
+			return currentA
 		end
 		local hurtA, hurtB = a.health < 1, b.health < 1
 		if not guards and hurtA ~= hurtB then

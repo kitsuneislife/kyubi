@@ -287,6 +287,10 @@ return function(ctx)
 
 		if ctx.StaffPaused or (not S.parry.enabled and not S.parry.showHitboxes) then
 			if S.parry.showHitboxes then pcall(HitboxMath.clearVisualizer) end
+			if not S.parry.enabled then -- switched off while looking at an attack
+				ParryEngine.face = nil
+				turnToThreat(myHrp)
+			end
 			return
 		end
 

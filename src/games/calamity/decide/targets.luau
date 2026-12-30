@@ -134,7 +134,7 @@ local BOSS_FACTOR = 0.65 -- as before the split
 local HURT_US_FACTOR, DOWNED_FACTOR, GROUP_FACTOR = 0.75, 0.8, 0.85
 local DOWNED_REACH = 20
 local UNREACHABLE_PENALTY = 40
-local KEEP_WITHIN = 45
+Targets.KEEP_WITHIN = 45 -- studs: how far the current target may go before another is considered
 local SWITCH_FACTOR = 0.75 -- another must be 25% better (ARB-12)
 
 -- Lower is better. wantsGroups: an area move is ready.
@@ -175,7 +175,7 @@ function Targets.pick(candidates: { Candidate }, options: PickOptions): Candidat
 			end
 		end
 	end
-	if current and ((current.distance <= KEEP_WITHIN and not current.unreachable) or bestScore > currentScore * SWITCH_FACTOR) then
+	if current and ((current.distance <= Targets.KEEP_WITHIN and not current.unreachable) or bestScore > currentScore * SWITCH_FACTOR) then
 		return current
 	end
 	return best

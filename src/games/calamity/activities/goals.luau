@@ -162,6 +162,12 @@ function Goals.start(self: Goals)
 	end
 end
 
+-- Stops by itself, and keeps saying why.
+function Goals.finish(self: Goals, why: string)
+	self._finished = why
+	self:stop(why)
+end
+
 function Goals.stop(self: Goals, why: string?)
 	if self._running then
 		self:_stopActive(why or "the farm stopped")
@@ -336,8 +342,7 @@ function Goals._run(self: Goals, dt: number)
 			self:_runAlone(committed, dt, "finishing", limit)
 			return
 		end
-		self._finished = limit
-		self:stop(limit)
+		self:finish(limit)
 		return
 	elseif self._goal == "off" then
 		self:stop("Off")
