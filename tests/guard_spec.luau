@@ -76,6 +76,17 @@ test("a refused guard only dodges, and the caller's tables are untouched", funct
 	eq(sameState, original)
 end)
 
+test("our own cast refuses the guard, but no unknown behavior does so for long", function()
+	local seen = {}
+	eq(Guard.isCasting({ InCombat = {}, SprintState = {}, CriticalState = {}, Stated = {} }, seen, 0), false)
+	eq(Guard.isCasting({ RushState = {} }, seen, 1), true)
+	eq(Guard.isCasting({ RushState = {} }, seen, 3.9), true)
+	eq(Guard.isCasting({ RushState = {} }, seen, 4), false, "not a cast")
+	eq(Guard.isCasting({ RushState = {}, PunchCharge = {} }, seen, 4), true)
+	eq(Guard.isCasting({}, seen, 5), false)
+	eq(Guard.isCasting({ RushState = {} }, seen, 6), true, "the next cast")
+end)
+
 test("the farm waits only for a defense that will come", function()
 	local function will(extra)
 		local context = { parryOn = true, canGuard = true, canDodge = true }

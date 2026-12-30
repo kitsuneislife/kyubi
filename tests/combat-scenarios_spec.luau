@@ -346,6 +346,35 @@ test("ends a block the server forgot, but never the player's own", function()
 	assert(strays(false, false) == 0, "not farming: the player may hold it")
 end)
 
+test("during its own cast it dodges, or guards when the cast is over", function()
+	local function attacked(dashReady: boolean): (number, number, number)
+		local s = booted()
+		s.toggle("ParryEnabled", true)
+		local foe = s.enemy({ at = s.position() + Vector3.new(0, 0, -5) })
+		s.advance(1)
+		s.world.data.cooldowns.Dash = not dashReady or nil
+		s.world.data.behaviors.RushState = {}
+		local start = now(s)
+		s.ctx().ParryEngine.activeThreats.test = {
+			id = "test", attacker = foe.model, attName = "Harness Curse", src = "Test", hitTime = start + 0.5, bornAt = start,
+			reach = 20, width = 20, shape = "circle", resp = "parry", lockedOnMe = true, channel = "ANIM",
+		}
+		s.advance(0.42)
+		local during = blockCalls(s, "VirtualKeys", true, start)
+		local dodges = #s.called("EntityPacket.Input", "Dash", start)
+		s.world.data.behaviors.RushState = nil
+		s.advance(0.1)
+		clean(s)
+		return during, blockCalls(s, "VirtualKeys", true, start), dodges
+	end
+	local during, after, dodges = attacked(true)
+	assert(during == 0, "raised a guard the game ignores")
+	assert(dodges > 0, "did not dodge")
+	during, after = attacked(false)
+	assert(during == 0, "raised a guard the game ignores")
+	assert(after == 1, "did not guard after the cast: " .. after)
+end)
+
 test("a held key is let go when nobody renews it, and before a guard", function()
 	local s = booted()
 	local adapter = s.ctx().GameAdapter

@@ -232,6 +232,7 @@ return function(ctx)
 		end
 		GameAdapter.getOwnedSkillNodes = getOwnedSkillNodes
 
+		local castsSeen = {}
 		function GameAdapter.getDefenseState()
 			local now = os.clock()
 			local ch, hrp, hum = GameAdapter.getLocalCharacter()
@@ -275,6 +276,7 @@ return function(ctx)
 			local dashCd = false
 			local dashing = false
 			local inAction = false
+			local casting = false
 			local stunLeft = 0
 
 			if beh then
@@ -315,6 +317,7 @@ return function(ctx)
 				if beh:GetBehavior("Action") ~= nil or beh:HasTag("Action") then
 					inAction = true
 				end
+				casting = Guard.isCasting(beh:GetAllBehaviors(), castsSeen, now)
 				blockCd = beh:HasCooldown("Block")
 				parryCd = beh:HasCooldown("Parry")
 				feintCd = beh:HasCooldown("Feint")
@@ -366,6 +369,7 @@ return function(ctx)
 				dashing     = dashing,
 				exhausted   = exhausted,
 				inAction    = inAction,
+				casting     = casting and not GameAdapter.ourBlockHeld, -- a guard raised now does nothing
 				stunned     = stunned,
 				stunLeft    = stunLeft,
 				guardbroken = guardbroken,
