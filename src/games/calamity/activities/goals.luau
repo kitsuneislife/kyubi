@@ -10,6 +10,7 @@ local Queue = require("../../../core/queue")
 
 local LEGACY_AGAIN = 5 -- seconds before an activity that had nothing to do is asked again (design)
 local DONE_AGAIN = 5
+local HELPERS: { [string]: boolean } = { vouch = true, stats = true, assess = true } -- run beside the goal itself
 local MAX_TURN = 300 -- seconds another entry may keep the raids waiting for their turn (design)
 
 -- Every method takes the activity itself first.
@@ -96,6 +97,7 @@ function Goals.new(services: Services): Goals
 		table.insert(entries, {
 			id = activity.id,
 			name = activity.name,
+			helper = HELPERS[activity.id],
 			enabled = function()
 				return self._enabled[activity.id] == true
 			end,

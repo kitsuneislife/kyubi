@@ -13,6 +13,7 @@ export type Entry = {
 	enabled: () -> boolean,
 	ready: (snapshot: any) -> (boolean, string?), -- could it start now, and if not, why
 	busy: ((snapshot: any) -> boolean)?, -- true while it must not be switched away from
+	helper: boolean?, -- its reason is the text only when no other entry has one
 }
 
 export type Skipped = { id: string, name: string, reason: string }
@@ -167,15 +168,20 @@ function Queue.step(self: Queue, snapshot: any): Pick
 		self._switchedAt = now
 	end
 
-	local text = "Off"
+	local text, helperText = nil, nil
 	for index = #skipped, 1, -1 do
 		if skipped[index].id == current then
 			table.remove(skipped, index)
 		elseif skipped[index].reason ~= "Off" then
-			text = `Waiting: {skipped[index].name}. {skipped[index].reason}`
+			local line = `Waiting: {skipped[index].name}. {skipped[index].reason}`
+			if self._byId[skipped[index].id].helper then
+				helperText = line
+			else
+				text = line
+			end
 		end
 	end
-	return { current = current, previous = previous, changed = changed, skipped = skipped, text = text }
+	return { current = current, previous = previous, changed = changed, skipped = skipped, text = text or helperText or "Off" }
 end
 
 -- Skips an entry for a while, for example after a state machine gave up (FSM-3).

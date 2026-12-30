@@ -233,6 +233,15 @@ test("nothing to run: says why and fights back", function()
 	eq(world.run(0.2).text, "Fighting back")
 end)
 
+test("with nothing to run the text names the goal's own entry, not a helper beside it", function()
+	local world = setup({ FarmGoal = "job" })
+	world.ready.vouch, world.ready.stats, world.ready.jobs = false, false, false
+	world.goals:start()
+	local text = world.run(0.2).text
+	eq(string.find(text, "Get vouched", 1, true), nil, text)
+	eq(string.sub(text, 1, 8), "Waiting:", text)
+end)
+
 test("two activities with one id are refused", function()
 	local world = setup()
 	table.insert(world.list, world.list[1])
