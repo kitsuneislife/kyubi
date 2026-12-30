@@ -51,7 +51,8 @@ export type Facts = {
 	canFight: boolean,
 }
 
-export type Blocker = { state: string, text: string }
+-- needs: what only the player can solve
+export type Blocker = { state: string, text: string, needs: ("vouch" | "assessment" | "level")? }
 
 export type Person = { id: string, grade: number, distance: number, state: string, name: string, guided: boolean }
 
@@ -128,9 +129,13 @@ function GradeGate.blocker(facts: Facts): Blocker
 	if not promo.Ready and have < count then
 		local minimum = promo.Min or "Semi-Grade 1"
 		if not facts.vouch then
-			return { state = "Done", text = `Vouches: {have} of {count}. Turn on Get vouched, or ask a {minimum}` }
+			return {
+				state = "Done",
+				text = `Vouches: {have} of {count}. Turn on Get vouched, or ask a {minimum}`,
+				needs = "vouch",
+			}
 		elseif facts.asked >= MAX_ASKED then
-			return { state = "SetAside", text = "Nobody vouched. They may want more from you first" }
+			return { state = "SetAside", text = "Nobody vouched. They may want more from you first", needs = "vouch" }
 		elseif not facts.hasPerson then
 			return { state = "GetVouch", text = `Needs a vouch from {minimum} or higher. Looking for one` }
 		end
@@ -140,7 +145,7 @@ function GradeGate.blocker(facts: Facts): Blocker
 	local advised = if target then ADVICE[target] else nil
 	if not promo.Ready then
 		if advised and facts.level < advised then
-			return { state = "GainLevel", text = `Level {facts.level}. {name} usually needs {advised}` }
+			return { state = "GainLevel", text = `Level {facts.level}. {name} usually needs {advised}`, needs = "level" }
 		end
 		return {
 			state = "SetAside",
@@ -155,7 +160,7 @@ function GradeGate.blocker(facts: Facts): Blocker
 	if facts.points > 0 then
 		text = `{facts.points} points unspent. Spend them, then take the assessment from the phone (N)`
 	end
-	return { state = "Ready", text = text }
+	return { state = "Ready", text = text, needs = "assessment" }
 end
 
 -- Someone to ask for a vouch: the game's own guide first, then the nearest of enough grade.

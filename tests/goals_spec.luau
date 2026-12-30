@@ -212,6 +212,29 @@ test("the minutes start over with a new goal", function()
 	eq(world.run(25).text, "Finished: 1 minutes are over")
 end)
 
+test("the status carries what only the player can solve, when the plan meets it", function()
+	local world = setup({ FarmGoal = "job", FarmAutoVouch = false })
+	local need = { kind = "vouch", text = "Needs a vouch" }
+	world.list[1].needs = function()
+		return need
+	end
+	world.goals:start()
+	eq(world.run(0.2).needs, need, "jobs need the phone")
+	need = { kind = "assessment", text = "Take it" }
+	eq(world.run(0.2).needs, nil, "not what the goal is about")
+	world.settings.FarmGoal = "grade"
+	eq(world.run(0.2).needs, need)
+	world.settings.FarmGoal = "boss"
+	eq(world.run(0.2).needs, nil)
+	world.list[5].needs = function()
+		return { kind = "level", text = "Ton Room needs level 40" }
+	end
+	world.settings.FarmGoal = "raid"
+	eq(world.run(0.2).needs.kind, "level")
+	world.goals:stop()
+	eq(world.goals:status().needs, nil)
+end)
+
 test("raids do not starve the entry below", function()
 	local world = setup({ FarmGoal = "custom", FarmQueue = { "raid", "boss" }, FarmQueueOn = { raid = true, boss = true } })
 	world.goals:start()

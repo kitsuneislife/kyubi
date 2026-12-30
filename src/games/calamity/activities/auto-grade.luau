@@ -173,6 +173,10 @@ local function newVouch(s: Services, gate: any): any
 		end
 		return true, nil
 	end
+	function self.needs(): any
+		local blocker = gate.blocker
+		return if blocker and blocker.needs then { kind = blocker.needs, text = blocker.text } else nil
+	end
 	function self.busy(): boolean
 		return machine:status().state == "Ask" and machine:status().phase == "running"
 	end

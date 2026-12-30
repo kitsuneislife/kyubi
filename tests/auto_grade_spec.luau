@@ -245,6 +245,25 @@ test("a shrine that takes no points is left after 60 s", function()
 	eq((world.ready("stats")), false)
 end)
 
+test("says what only the player can solve", function()
+	local world = setup()
+	local function needs(change)
+		for key, value in change do
+			world[key] = value
+		end
+		world.ready("vouch")
+		local need = world.grade.vouch:needs()
+		return need and need.kind
+	end
+	eq(needs({}), nil, "it asks by itself")
+	world.settings.FarmAutoVouch = false
+	eq(needs({}), "vouch")
+	world.promo.Ready = true
+	eq(needs({}), "assessment")
+	world.promo.Ready, world.promo.Have, world.progress.level = false, 1, 12
+	eq(needs({}), "level")
+end)
+
 test("never starts an assessment, fights in one that runs", function()
 	local world = setup()
 	world.promo.Ready = true

@@ -418,6 +418,15 @@ function AutoRaid.ready(self: AutoRaid): (boolean, string?)
 	return ok, reason
 end
 
+-- The level the chosen raid asks for, when it is missing.
+function AutoRaid.needs(self: AutoRaid): any
+	local raid = self._facts and not self._facts.inRaid and RaidList.byId(self._facts.chosen)
+	if raid and raid.level and self._facts.level < raid.level then
+		return { kind = "level", text = select(2, RaidFlow.ready(self._facts)) }
+	end
+	return nil
+end
+
 function AutoRaid.busy(self: AutoRaid): boolean
 	return self:committed() or self._machine:status().state == "Start"
 end
