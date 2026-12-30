@@ -177,8 +177,8 @@ return function(ctx)
 	-- Flies to one shrine and kneels there; true when the game answered with Kneeling.
 	local function unlockShrine(item, status)
 		local errand = ctx.newErrand(Movement.SHRINES, Ladder.ERRAND, "you are unlocking shrines")
-		local startedAt, arrived = os.clock(), false
-		while Automation.unlockingShrine and isAliveEpoch() and os.clock() - startedAt < SHRINE_TRIP_SEC do
+		local spent, last, arrived = 0, os.clock(), false
+		while Automation.unlockingShrine and isAliveEpoch() and spent < SHRINE_TRIP_SEC do
 			local ch = GameAdapter.getLocalCharacter()
 			if not ch or Movement.isLocalInCombat(ch) then
 				Automation.unlockingShrine = false
@@ -188,7 +188,10 @@ return function(ctx)
 				kind = "point", label = item.title, at = item.pos, reach = 3.4, height = 2.5, lift = 24,
 				speed = S.move.tweenSpeed,
 			})
-			Automation.status = if state == "paused" or state == "waiting" then text else status
+			local clock = os.clock()
+			if state ~= "paused" then spent += clock - last end
+			last = clock
+			Automation.status = if state == "arrived" then status else ("%s. %s"):format(status, text)
 			arrived = state == "arrived"
 			if arrived or state == "aside" then break end
 			task.wait(0.03)
