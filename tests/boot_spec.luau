@@ -547,6 +547,19 @@ test("veil quest: a small energy maximum does not charge for ever", function()
 	end
 end)
 
+test("veil quest: without cursed energy the next quest gets its turn", function()
+	local s = booted()
+	local from = s.position()
+	s.attribute("Energy", "none")
+	local place = from + Vector3.new(200, 0, 0)
+	s.attribute("QuestBook", ('{"q":[{"id":"v","s":1,"k":"veil","ti":"Veil","p":{"a":[%.1f,%.1f,%.1f],"n":"there"},"rows":[]},{"id":"g","s":1,"k":"go","ti":"Go","p":{"a":[%.1f,%.1f,%.1f],"n":"there"},"rows":[]}],"o":[],"t":"v"}'):format(from.X, from.Y, from.Z, place.X, place.Y, place.Z))
+	s.toggle("FarmAutoClanQuests", true)
+	s.advance(45, function() return (s.position() - place).Magnitude < 12 end)
+	assert(s.ctx().Character.profile().energy == "none", "the profile has energy")
+	assert((s.position() - place).Magnitude < 12, "still at the veil: " .. s.status())
+	clean(s, "veil without energy")
+end)
+
 -- Trips ------------------------------------------------------------------------------------------------
 test("low health: the safe pocket holds the character under the ground", function()
 	local s = booted()
