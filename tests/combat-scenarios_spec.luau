@@ -659,6 +659,19 @@ test("an enemy that heals slowly is still left alone", function()
 	clean(s)
 end)
 
+test("turning Auto Parry off gives the character its own turning back", function()
+	local s = booted()
+	s.toggle("ParryEnabled", true)
+	local foe = s.enemy({ at = s.position() + Vector3.new(6, 0, 0) })
+	s.advance(1)
+	s.ctx().ParryEngine.face = { attacker = foe.model, origin = foe.root.Position, ["till"] = now(s) + 5 }
+	s.advance(0.2)
+	assert(s.world.humanoid.AutoRotate == false, "never held the turn")
+	s.toggle("ParryEnabled", false)
+	s.advance(0.2)
+	assert(s.world.humanoid.AutoRotate == true, "still holds the turn")
+	clean(s)
+end)
 
 
 print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
