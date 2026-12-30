@@ -19,7 +19,7 @@ end
 
 local TARGET = { X = 100, Y = 10, Z = 50 }
 local function stand(extra)
-	local input = { style = "Stay Behind", distance = 5, target = TARGET, look = { X = 0, Y = 0, Z = -1 }, now = 0, floorY = -180 }
+	local input = { style = "behind", distance = 5, target = TARGET, look = { X = 0, Y = 0, Z = -1 }, now = 0, floorY = -180 }
 	for key, value in extra or {} do
 		input[key] = value
 	end
@@ -40,21 +40,21 @@ end
 
 test("each style", function()
 	at(stand(), 100, 10.5, 55)
-	at(stand({ style = "Circle Around" }), 105, 10.5, 50)
-	at(stand({ style = "Hover Above", distance = 3 }), 100, 15, 50)
-	local point, below = stand({ style = "Stay Below" })
+	at(stand({ style = "circle" }), 105, 10.5, 50)
+	at(stand({ style = "above", distance = 3 }), 100, 15, 50)
+	local point, below = stand({ style = "below" })
 	at(point, 100, 5, 50.45)
 	eq(below, true)
 end)
 
 test("limits: distance, depth and the void", function()
 	at(stand({ distance = 99 }), 100, 10.5, 64)
-	at(stand({ style = "Stay Below", distance = 14 }), 100, 2, 50.45)
-	at(stand({ style = "Stay Below", floorY = 2 }), 100, 8, 50.45)
+	at(stand({ style = "below", distance = 14 }), 100, 2, 50.45)
+	at(stand({ style = "below", floorY = 2 }), 100, 8, 50.45)
 end)
 
 test("a downed enemy is approached from behind in every style", function()
-	at(stand({ style = "Stay Below", downed = true }), 100, 10.5, 53.2)
+	at(stand({ style = "below", downed = true }), 100, 10.5, 53.2)
 end)
 
 test("a target looking straight up still gives a point", function()
@@ -66,7 +66,7 @@ test("a crowd is met from its empty side", function()
 	at(stand({ crowd = around({ -5, 0 }, { -6, 1 }) }), 105, 10.5, 50)
 	at(stand({ crowd = around({ -5, 0 }) }), 100, 10.5, 55)
 	at(stand({ crowd = around({ -30, 0 }, { -31, 0 }) }), 100, 10.5, 55)
-	at(stand({ style = "Stay Below", stepOut = true, crowd = around({ -5, 0 }, { -6, 1 }) }), 112, 10.4, 50)
+	at(stand({ style = "below", stepOut = true, crowd = around({ -5, 0 }, { -6, 1 }) }), 112, 10.4, 50)
 end)
 
 test("a fragile character keeps away between attacks", function()

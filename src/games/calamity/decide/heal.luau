@@ -6,7 +6,7 @@ type Profile = Profile.Profile
 local Heal = {}
 
 local CAREFUL_RETREAT = 45 -- fragile, or on the last life
-local RETURN_GAP = 10
+local RETURN_GAP = 20
 local REST_DONE = 85
 local QUIET_SEC = 2
 local MAX_BLIND_TRIES = 2

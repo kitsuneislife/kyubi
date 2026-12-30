@@ -18,7 +18,7 @@ local function eq(actual, expected, what)
 	end
 end
 
-local AUTO = { mode = "Automatic" }
+local AUTO = { mode = "auto" }
 local function profileWith(names, extra, overrides)
 	local moves = {}
 	for slot, entry in names do
@@ -47,7 +47,7 @@ local function pick(profile, context, settings, memory)
 end
 
 test("no cursed energy never charges, whatever else is true", function()
-	for _, override in { "Automatic", "I have it", "I have none" } do
+	for _, override in { "auto", "yes", "no" } do
 		for mask = 0, 31 do
 			local function bit(index)
 				return bit32.btest(mask, bit32.lshift(1, index))
@@ -71,7 +71,7 @@ test("energy that can't be read never charges without the override", function()
 	local input = { now = 0, wantsEnergy = true, unpaid = true }
 	eq((Moves.shouldCharge(Profile.build({}), input, {})), false)
 	eq((Moves.shouldCharge(Profile.build({ energyNow = 1 }), input, {})), false, "missing maximum")
-	eq((Moves.shouldCharge(Profile.build({}, { energy = "I have it" }), input, {})), false, "nothing to measure")
+	eq((Moves.shouldCharge(Profile.build({}, { energy = "yes" }), input, {})), false, "nothing to measure")
 end)
 
 test("charging runs from 22% to 78%", function()
@@ -116,8 +116,8 @@ test("which moves want energy", function()
 	eq(Moves.wantsEnergy(profileWith({ "Cleave" }), AUTO), true)
 	eq(Moves.wantsEnergy(profileWith({ { name = "Kick", cost = 0 } }), AUTO), false)
 	eq(Moves.wantsEnergy(profileWith({ "Veil", "Burst" }), AUTO), false)
-	eq(Moves.wantsEnergy(profileWith({ "Cleave" }), { mode = "None" }), false)
-	eq(Moves.wantsEnergy(profileWith({ "Cleave" }), { mode = "My picks", picks = { Dismantle = true } }), false)
+	eq(Moves.wantsEnergy(profileWith({ "Cleave" }), { mode = "none" }), false)
+	eq(Moves.wantsEnergy(profileWith({ "Cleave" }), { mode = "picks", picks = { Dismantle = true } }), false)
 end)
 
 test("no energy uses free and unknown moves only", function()
@@ -214,15 +214,15 @@ end)
 
 test("settings choose the moves, and the unlit bar waits", function()
 	local profile = profileWith({ "Dismantle", "Cleave" })
-	eq(pick(profile, nil, { mode = "My picks", picks = { Cleave = true } }), "Cleave")
-	local name, why = pick(profile, nil, { mode = "None" })
+	eq(pick(profile, nil, { mode = "picks", picks = { Cleave = true } }), "Cleave")
+	local name, why = pick(profile, nil, { mode = "none" })
 	eq(name, nil)
 	eq(why, "All moves are off")
 	eq(pick(profileWith({ { name = "Dismantle", onLitBar = false } })), nil)
 end)
 
 test("weapon first saves moves for groups and staggered targets", function()
-	local profile = profileWith({ "Dismantle" }, nil, { fight = "Weapon first" })
+	local profile = profileWith({ "Dismantle" }, nil, { fight = "weapon" })
 	eq(pick(profile), nil)
 	eq(pick(profile, { targetStaggered = true }), "Dismantle")
 	eq(pick(profile, { enemiesNear = 2 }), "Dismantle")

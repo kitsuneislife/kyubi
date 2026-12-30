@@ -76,12 +76,12 @@ function Spacing.standPoint(input: Input): (Point, boolean)
 		return at(sideX * CROWD_STEP_OUT, 0.4, sideZ * CROWD_STEP_OUT), false
 	end
 	local backX, backZ = flat(-input.look.X, -input.look.Z)
-	if input.style == "Stay Below" then
+	if input.style == "below" then
 		local below = math.clamp(distance, MIN_DISTANCE, 8)
 		local point = at(backX * BELOW_OFFSET, 0, backZ * BELOW_OFFSET)
 		point.Y = math.max(target.Y - below, input.floorY + 6)
 		return point, true
-	elseif input.style == "Hover Above" then
+	elseif input.style == "above" then
 		return at(0, math.clamp(distance, 5, 7.5), 0), false
 	end
 	if input.between then
@@ -89,7 +89,7 @@ function Spacing.standPoint(input: Input): (Point, boolean)
 	end
 	if sideX and sideZ then
 		backX, backZ = sideX, sideZ
-	elseif input.style == "Circle Around" then
+	elseif input.style == "circle" then
 		local angle = input.now * CIRCLE_SPEED
 		backX, backZ = math.cos(angle), math.sin(angle)
 	end

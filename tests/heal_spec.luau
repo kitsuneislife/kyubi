@@ -75,7 +75,7 @@ test("limits: careful when fragile or on the last life", function()
 	eq(Heal.limits(profile({}), {}).retreat, 35)
 	eq(Heal.limits(profile({}, { defenseCap = 25 }), {}).retreat, 45)
 	eq(Heal.limits(profile({}, { lives = 1 }), { retreat = 60 }).retreat, 60)
-	eq(Heal.limits(profile({}), { retreat = 65, back = 70 }).back, 75)
+	eq(Heal.limits(profile({}), { retreat = 65, back = 70 }).back, 85)
 	eq(Heal.limits(profile({}), {}).back, 70)
 end)
 

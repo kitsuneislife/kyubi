@@ -8,6 +8,7 @@ type Move = Profile.Move
 
 local Moves = {}
 
+-- mode: the option keys of FarmMoves (auto, picks, none)
 export type Settings = { mode: string, picks: { [string]: boolean }? }
 export type Context = {
 	inJob: boolean?,
@@ -29,10 +30,10 @@ local CHARGE_STALL_SEC, CHARGE_STALL_GAIN = 3.5, 2
 local CHARGE_MAX_SEC, CHARGE_BACKOFF_SEC = 7, 22
 
 function Moves.isAllowed(move: Move, settings: Settings): boolean
-	if not MoveRules.ATTACK_KINDS[move.kind] or settings.mode == "None" then
+	if not MoveRules.ATTACK_KINDS[move.kind] or settings.mode == "none" then
 		return false
 	end
-	return settings.mode ~= "My picks" or (settings.picks ~= nil and settings.picks[move.name] == true)
+	return settings.mode ~= "picks" or (settings.picks ~= nil and settings.picks[move.name] == true)
 end
 
 -- True when some allowed move spends energy, so energy is worth having. An unknown cost counts:
@@ -90,7 +91,7 @@ local function refusal(move: Move, profile: Profile, context: Context, reserve: 
 			return "saved"
 		end
 	end
-	if profile.fight == "Weapon first" and not context.targetStaggered and enemies < 2 then
+	if profile.fight == "weapon" and not context.targetStaggered and enemies < 2 then
 		return "weapon first"
 	end
 	return nil
@@ -98,7 +99,7 @@ end
 
 -- Returns the move, or nil and why. unpaid is true when only energy was missing for some move.
 function Moves.pickMove(profile: Profile, context: Context, settings: Settings, memory: any): (Move?, string, boolean)
-	if settings.mode == "None" then
+	if settings.mode == "none" then
 		return nil, "All moves are off", false
 	end
 	local reserve = Moves.reserve(profile, context.keepBurst)

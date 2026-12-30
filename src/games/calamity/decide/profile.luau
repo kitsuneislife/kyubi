@@ -49,6 +49,7 @@ export type Facts = {
 	perma: boolean?,
 	bleeding: boolean?,
 }
+-- The option keys of BuildEnergy (auto, yes, no) and BuildFight (auto, weapon, moves)
 export type Overrides = { energy: string?, fight: string? }
 export type Learned = { guardRefused: boolean? }
 export type Profile = {
@@ -127,16 +128,16 @@ end
 local function readEnergy(facts: Facts, override: string?): (string, string, boolean)
 	-- The one signal the game gives for "no cursed energy"
 	if facts.energyAttr == "none" then
-		return "none", "game", override == "I have it"
+		return "none", "game", override == "yes"
 	end
-	if override == "I have none" then
+	if override == "no" then
 		return "none", "you", false
 	end
 	if facts.energyNow or facts.energyMax then
 		local low = facts.reservesCap ~= nil and facts.reservesCap <= LOW_CAP
 		return if low then "low" else "full", "game", false
 	end
-	if override == "I have it" then
+	if override == "yes" then
 		return "full", "you", false
 	end
 	return "unknown", "game", false
@@ -214,7 +215,7 @@ function Profile.build(facts: Facts, overrides: Overrides?, learned: Learned?): 
 		weaponKind = if weapon == "Fist" then "fist" elseif MoveRules.RANGED[weapon] then "ranged" else "melee",
 		moves = moves,
 		guard = guard,
-		fight = over.fight or "Automatic",
+		fight = over.fight or "auto",
 		fragile = facts.defenseCap ~= nil and facts.defenseCap <= LOW_CAP,
 		lastLife = facts.perma ~= true and facts.lives ~= nil and facts.lives <= 1,
 		level = facts.level,
