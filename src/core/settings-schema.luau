@@ -60,9 +60,12 @@ export type RowStatus = {
 	text: string?,
 }
 
+export type Stranger = { key: string, after: string? }
+
 type Get = (id: string) -> any
 
 local NO_KEY = "None" -- a `key` setting without a key
+local MAX_KEY = 200 -- letters; a damaged file must not become a key
 local OFF = "off" -- the option of a choice that means "do nothing"
 
 local SettingsSchema = {}
@@ -78,7 +81,8 @@ end
 
 -- A key this entry may hold.
 local function accepts(entry: Entry, key: any): boolean
-	return optionByKey(entry, key) ~= nil or (entry.dynamic == true and type(key) == "string" and key ~= "")
+	return optionByKey(entry, key) ~= nil
+		or (entry.dynamic == true and type(key) == "string" and key ~= "" and #key <= MAX_KEY)
 end
 
 local function validateNumber(entry: Entry, raw: any): (any, string?)
@@ -159,7 +163,7 @@ function SettingsSchema.validate(entry: Entry, raw: any): (any, string?)
 		return validateOrder(entry, raw)
 	end
 	-- key: an Enum.KeyCode name. The UI only offers real ones.
-	if type(raw) ~= "string" or not string.find(raw, "^%a%w*$") then
+	if type(raw) ~= "string" or #raw > MAX_KEY or not string.find(raw, "^%a%w*$") then
 		return entry.default, "not a key"
 	end
 	return raw, nil
@@ -184,6 +188,33 @@ function SettingsSchema.toStored(entry: Entry, value: any): any
 	end
 	table.sort(others)
 	return table.move(others, 1, #others, #list + 1, list)
+end
+
+-- For a saved order: the keys this version does not know, each with the key before it.
+function SettingsSchema.splitOrder(entry: Entry, raw: { any }): ({ any }, { Stranger })
+	local known: { any }, strangers: { Stranger } = {}, {}
+	local previous: string? = nil
+	for _, key: any in ipairs(raw) do
+		if type(key) == "string" and #key <= MAX_KEY and not optionByKey(entry, key) then
+			table.insert(strangers, { key = key, after = previous })
+		else
+			table.insert(known, key)
+		end
+		previous = if type(key) == "string" then key else previous
+	end
+	return known, strangers
+end
+
+-- Puts them back after the same neighbours.
+function SettingsSchema.joinOrder(order: { string }, strangers: { Stranger }): { string }
+	local list = table.clone(order)
+	for _, stranger in strangers do
+		if not table.find(list, stranger.key) then
+			local after = if stranger.after then table.find(list, stranger.after) else nil
+			table.insert(list, (after or 0) + 1, stranger.key)
+		end
+	end
+	return list
 end
 
 function SettingsSchema.equals(entry: Entry, a: any, b: any): boolean
@@ -250,19 +281,37 @@ local function checkEntry(entry: Entry)
 	return
 end
 
-local function checkNeeds(byId: { [string]: Entry }, entry: Entry, path: { string })
-	if table.find(path, entry.id) then
-		error("settings need each other in a circle: " .. entry.id, 3)
-	end
-	table.insert(path, entry.id)
+local function checkNeeds(byId: { [string]: Entry }, entry: Entry)
 	for _, id in entry.needs or {} do
 		local needed = byId[id]
 		if not needed or needed.type ~= "toggle" then
 			error(`setting {entry.id} needs {id}, which is not a toggle`, 3)
 		end
-		checkNeeds(byId, needed, path)
 	end
-	table.remove(path)
+end
+
+-- Whether a setting has an effect depends on what it needs and on what beats it. Neither may
+-- lead back to it, which also refuses two entries that each name themselves the winner.
+local function checkCircles(schema: Schema)
+	local done: { [string]: boolean } = {}
+	local function visit(id: string)
+		if done[id] == false then
+			error("settings depend on each other in a circle: " .. id, 0)
+		elseif done[id] then
+			return
+		end
+		done[id] = false
+		for _, needed in schema.byId[id].needs or {} do
+			visit(needed)
+		end
+		for _, rival in schema.losesTo[id] do
+			visit(rival.id)
+		end
+		done[id] = true
+	end
+	for _, entry in schema.entries do
+		visit(entry.id)
+	end
 end
 
 -- `byId` holds only the entries before this one.
@@ -319,7 +368,7 @@ function SettingsSchema.new(entries: { Entry }): Schema
 		losesTo[entry.id] = {}
 	end
 	for _, entry in entries do
-		checkNeeds(byId, entry, {})
+		checkNeeds(byId, entry)
 		if entry.key and (entry.type ~= "toggle" or not byId[entry.key] or byId[entry.key].type ~= "key") then
 			error(`setting {entry.id} must be a toggle and {entry.key} a key`, 2)
 		end
@@ -336,7 +385,9 @@ function SettingsSchema.new(entries: { Entry }): Schema
 			table.insert(losesTo[loser], { id = conflict.winner, text = conflict.text })
 		end
 	end
-	return { entries = entries, byId = byId, losesTo = losesTo }
+	local schema: Schema = { entries = entries, byId = byId, losesTo = losesTo }
+	checkCircles(schema)
+	return schema
 end
 
 -- Whether what the player chose elsewhere makes this entry matter. A condition on an entry
@@ -413,6 +464,27 @@ local function blockedText(schema: Schema, entry: Entry, get: Get, missing: { [s
 	return nil
 end
 
+-- The text of the conflict that takes its effect away, its own or one of a toggle it needs.
+local function beatenText(schema: Schema, entry: Entry, get: Get, missing: { [string]: string }): string?
+	for _, rival in schema.losesTo[entry.id] do
+		local other = schema.byId[rival.id]
+		if
+			isOn(other, get(rival.id))
+			and isShown(schema, other, get)
+			and not blockedText(schema, other, get, missing)
+		then
+			return rival.text
+		end
+	end
+	for _, id in entry.needs or {} do
+		local text = beatenText(schema, schema.byId[id], get, missing)
+		if text then
+			return text
+		end
+	end
+	return nil
+end
+
 -- What the row shows. `missing` maps an absent hook to its sentence.
 function SettingsSchema.status(schema: Schema, id: string, get: Get, missing: { [string]: string }?): RowStatus
 	local entry = schema.byId[id]
@@ -426,19 +498,8 @@ function SettingsSchema.status(schema: Schema, id: string, get: Get, missing: { 
 		return { enabled = false, effective = false, shown = shown, text = blocked }
 	end
 	local on = shown and isOn(entry, get(id))
-	if on then
-		for _, rival in schema.losesTo[id] do
-			local other = schema.byId[rival.id]
-			if
-				isOn(other, get(rival.id))
-				and isShown(schema, other, get)
-				and not blockedText(schema, other, get, hooks)
-			then
-				return { enabled = true, effective = false, shown = shown, text = rival.text }
-			end
-		end
-	end
-	return { enabled = true, effective = on, shown = shown, text = nil }
+	local beaten = if on then beatenText(schema, entry, get, hooks) else nil
+	return { enabled = true, effective = on and beaten == nil, shown = shown, text = beaten }
 end
 
 -- Migration 0 to 1. Version 0 is the flat file of the old hub: id to value, with choices
