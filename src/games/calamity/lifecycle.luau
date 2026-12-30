@@ -263,12 +263,10 @@ return function(ctx)
 		if not ok then return end
 		local activities = ResumeRecord.accept(record, game.JobId, os.time())
 		if #activities == 0 then return end
-		ctx.Library:WithoutSaving(function()
-			for _, id in ipairs(activities) do
-				local toggle = ctx.Toggles[id]
-				if toggle then toggle:SetValue(true) end
-			end
-		end)
+		for _, id in ipairs(activities) do
+			local toggle = ctx.Toggles[id]
+			if toggle then pcall(toggle.SetValue, toggle, true) end
+		end
 		ctx.notify("Kyubi", "Carrying on after the teleport.", 6)
 	end
 

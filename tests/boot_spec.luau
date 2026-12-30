@@ -551,6 +551,53 @@ test("a new run restores settings, and starts nothing", function()
 	assert(again.library.Toggles.WorldFullbright.Value == true, "WorldFullbright was not restored")
 	assert(again.library.Toggles.FarmAutoBoss.Value == false, "a farm started by itself")
 end)
+local SETTINGS_FILE = "KyubiCalamity.json"
+test("a setting has one value: in the store, the old modules, the menu and the file", function()
+	local s = booted()
+	local ctx = s.ctx()
+	s.option("GuardStaffAction", "Hop")
+	assert(ctx.store:get("GuardStaffAction") == "hop" and ctx.S.guard.staffAction == "Hop", "menu to store")
+	ctx.store:set("FarmDistance", 9)
+	assert(ctx.S.farm.distance == 9 and s.library.Options.FarmDistance.Value == 9, "store to menu")
+	s.option("FarmPriority1", s.library.Options.FarmPriority2.Value)
+	assert(ctx.S.farm.priority[1] == s.library.Options.FarmPriority1.Value, "priority")
+	assert(ctx.S.farm.priority[1] ~= ctx.S.farm.priority[2], "a priority is there twice")
+	ctx.Unload() -- before the save was due
+	assert(string.find(s.store.files[SETTINGS_FILE] or "", '"hop"', 1, true), "not saved when it closed")
+	local store = Scenario.newStore()
+	store.files = s.store.files
+	local again = booted({ store = store })
+	assert(again.ctx().S.farm.distance == 9 and again.library.Options.GuardStaffAction.Value == "Hop", "not restored")
+	clean(again, "restore")
+end)
+test("what fights or moves is off on a new run, also when it was saved on", function()
+	local s = booted()
+	s.toggle("ParryEnabled", true)
+	s.toggle("MoveFly", true)
+	s.advance(4)
+	local store = Scenario.newStore()
+	store.files = s.store.files
+	local again = booted({ store = store })
+	for _, id in { "ParryEnabled", "MoveFly" } do
+		assert(again.library.Toggles[id].Value == false, id .. " started by itself")
+	end
+	assert(again.ctx().S.parry.enabled == false, "the old modules think it is on")
+end)
+test("the settings of the old hub are carried over, and its file is kept", function()
+	local store = Scenario.newStore()
+	local old = '{"GuardStaffAction":"Hop","FarmDistance":8,"ParryEnabled":true,"FarmSkills":["Slot 1"]}'
+	store.files[SETTINGS_FILE] = old
+	local s = booted({ store = store })
+	local ctx = s.ctx()
+	assert(ctx.store:get("GuardStaffAction") == "hop" and ctx.S.farm.distance == 8, "values lost")
+	assert(ctx.store:get("FarmMoves") == "picks", "move slots lost")
+	assert(ctx.S.parry.enabled == false, "parry started by itself")
+	assert(s.store.files["KyubiCalamity.old.json"] == old, "no copy of the old file")
+	s.toggle("WorldFullbright", true)
+	s.advance(4)
+	assert(s.store.files[SETTINGS_FILE] ~= old, "never saved in the new form")
+	clean(s, "migration")
+end)
 
 print(string.format("boot_spec: %d passed, %d failed, %d known bugs (bundle of %d bytes)", passed, failed, known, Scenario.sourceBytes))
 if failed > 0 then
