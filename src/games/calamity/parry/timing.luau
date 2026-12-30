@@ -1,6 +1,7 @@
 -- Ping compensation, guard timing and range.
 return function(ctx)
 	local parry = ctx.parry
+	local Guard = require("../decide/guard")
 	local AC_LIMITS = ctx.AC_LIMITS
 	local S = ctx.S
 	local ParryEngine = parry.ParryEngine
@@ -37,82 +38,7 @@ return function(ctx)
 	end
 
 	function ParryEngine.chooseAction(threat, defState, cfg, eta, effParryWin)
-		cfg = cfg or S.parry
-		if not defState or not defState.ok then
-			return nil, (defState and defState.reason) or "incapacitated"
-		end
-
-		local mode = cfg.mode or "Smart (Parry+Dodge)"
-		-- blockBypass is intentionally NOT in mustDodge: timed Parry succeeds on parryable_block_bypass moves
-		-- (FrameRush, FrameBarrage, AfterimageRing, ChainsOfHeaven, LapseBlue, Supernova, Aftershock, SplitSoul),
-		-- while pressBlock forbids stale extended_fresh reuse!
-		local mustDodge = (threat.unparryable == true)
-			or (threat.isGrab == true)
-			or (threat.resp == "dodge")
-
-		local canGuardBlock = (defState.canBlock == true)
-			and (not threat.unparryable)
-			and (not threat.isGrab)
-			and (not threat.blockBypass)
-			and (not threat.guardbreak)
-			and ((tonumber(defState.posture) or 0) < 82)
-
-		if mode == "Dodge Only" then
-			if defState.canDodge then
-				return "Dodge", "Dodge Only mode"
-			end
-			return nil, "Dodge unavailable"
-		elseif mode == "Parry Only" then
-			if threat.unparryable then
-				return nil, "Unparryable (Parry Only)"
-			end
-			if defState.canParry then
-				return "Parry", nil
-			elseif canGuardBlock then
-				return "Block", "Parry CD guard fallback"
-			end
-			return nil, "Parry unavailable"
-		else
-			if mustDodge then
-				if defState.canDodge then
-					return "Dodge", threat.unparryable and "Unparryable" or "Dodge preferred"
-				elseif (not threat.unparryable) and defState.canParry then
-					return "Parry", "Dodge CD fallback"
-				elseif canGuardBlock then
-					return "Block", "Dodge CD guard fallback"
-				end
-				return nil, "Dodge unavailable for unparryable"
-			else
-				-- If our own Block is already held and still covers this parryable hit inside our live Parry window
-				-- (even after server Block/Parry cooldown replicates), extend smoothly — NEVER drop Block to burn Dash!
-				if defState.ourBlockHeld == true and (threat.blockBypass ~= true) then
-					local effWin = tonumber(effParryWin) or AC_LIMITS.guard.baseParryWindowSec
-					local heldAge = tonumber(defState.ourBlockAge) or 999
-					local hitEta = math.max(tonumber(eta) or 0, 0)
-					if (heldAge + hitEta) < (effWin - 0.045) then
-						return "Parry", "held_cover"
-					end
-					if (not defState.canParry) and canGuardBlock then
-						return "Block", "guard_hold_extend"
-					end
-					if (not defState.canParry) and (not threat.guardbreak) and heldAge < effWin then
-						return nil, "already_blocking"
-					end
-				end
-				if defState.canParry then
-					return "Parry", nil
-				elseif canGuardBlock then
-					-- a dash costs about 3 s, so keep it for hits that break guard
-					return "Block", "Parry CD guard fallback"
-				elseif defState.canDodge then
-					return "Dodge", "Block unavailable"
-				elseif defState.canBlock and not threat.blockBypass then
-					-- 142 recorded blocks, 1 broken guard: even a flagged heavy is better blocked than eaten
-					return "Block", "Last resort guard"
-				end
-				return nil, "All defenses on cooldown"
-			end
-		end
+		return Guard.chooseAction(threat, defState, cfg or S.parry, eta, tonumber(effParryWin) or AC_LIMITS.guard.baseParryWindowSec)
 	end
 
 	-- Compute wall-clock remaining time for an AnimationTrack, accounting for piecewise speed curves
