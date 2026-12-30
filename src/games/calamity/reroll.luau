@@ -79,7 +79,9 @@ return function(ctx)
 
 		local function setToggle(name, on)
 			local toggle = ctx.Toggles[name]
-			if toggle and toggle.Value ~= on then toggle:SetValue(on) end
+			if toggle and toggle.Value ~= on then
+				ctx.Library:WithoutSaving(function() toggle:SetValue(on) end)
+			end
 		end
 
 		local PLANS = {

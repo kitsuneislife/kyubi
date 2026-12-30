@@ -1344,6 +1344,8 @@ return function(ctx)
 						SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen" })
 						SaveManager:SetFolder("Fluffy/Calamity")
 						SaveManager:BuildConfigSection(subAppear, "folder-cog")
+						-- Every activity is still off here, so no loop has acted on a default yet
+						SaveManager:LoadAutoloadConfig()
 						-- Fresh start on every execute, except right after a teleport
 						if getgenv().__FluffyResume then
 							getgenv().__FluffyResume = nil
