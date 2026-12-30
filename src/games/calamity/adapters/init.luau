@@ -860,7 +860,8 @@ return function(ctx)
 			-- 1. Real server cooldown check (TitanHUD/init.luau:620-622)
 			local beh = GameAdapter.getLocalBehavior()
 			if beh then
-				local cdKey = string.gsub(string.gsub(tool.Name, " and ", "And"), "%s", "") .. "Cooldown"
+				-- HasCooldown adds "Cooldown" to the name itself
+				local cdKey = string.gsub(string.gsub(tool.Name, " and ", "And"), "%s", "")
 				if beh:HasCooldown(cdKey) or beh:HasCooldown(tool.Name) then
 					return false, "cooldown"
 				end
@@ -945,10 +946,11 @@ return function(ctx)
 		local DOUBLE_TAP_GAP_SEC = 0.12
 
 		-- Fires a move of the profile the way the game expects it: tapped, held or tapped twice
-		function GameAdapter.pressMove(move, targetPos)
+		-- `heals` allows the moves that do not attack
+		function GameAdapter.pressMove(move, targetPos, heals)
 			GameAdapter.init()
 			-- The profile is up to 0.25 s old
-			if not isAbilityToolReady(move.tool, true) then return false end
+			if not isAbilityToolReady(move.tool, not heals) then return false end
 			if not triggerAbilityTool(move.tool, targetPos, move.press == "hold") then return false end
 			if move.press == "doubleTap" then
 				task.delay(DOUBLE_TAP_GAP_SEC, function()
