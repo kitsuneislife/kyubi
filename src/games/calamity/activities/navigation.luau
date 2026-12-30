@@ -128,6 +128,7 @@ local DEFAULT_WAIT = 30
 local DOOR_REACH = 6
 local DOOR_WAIT = 6
 local ENTITY_LOST = 3 -- seconds an entity may be unseen
+local ENTITY_NEAR = 60 -- studs from its stored place where an entity should be seen
 local TARGET_MOVED = 12 -- studs before a leg is measured again
 local LEG_SPARE = 10 -- seconds on top of twice the expected flight
 local AROUND_LIFT = 12
@@ -331,7 +332,7 @@ local function standFor(self: Navigation, trip: Trip, target: Target): Point
 end
 
 -- Refreshes where the target is and where to stand for it.
-local function lookUp(self: Navigation, trip: Trip, now: number)
+local function lookUp(self: Navigation, trip: Trip, now: number, from: Point)
 	local goal = trip.goal
 	local found = readTarget(goal)
 	trip.present = found ~= nil
@@ -340,6 +341,11 @@ local function lookUp(self: Navigation, trip: Trip, now: number)
 		trip.target = found
 	elseif goal.at and not trip.target then
 		trip.target = { position = goal.at }
+	end
+	-- A stored place far away: it only counts as gone once it should be in sight.
+	local known: Target? = trip.target
+	if not found and goal.at and known and Route.distance(from, known.position) > ENTITY_NEAR then
+		trip.seenAt = now
 	end
 	if (found and found.alive == false) or (goal.kind == "entity" and now - trip.seenAt >= ENTITY_LOST) then
 		trip.failure = "target_lost"
@@ -562,7 +568,7 @@ local function advance(self: Navigation, trip: Trip, view: View, now: number, dt
 	if not trip.heldBy and trip.state ~= "Fade" then
 		local due = now >= trip.lookAt
 		if due or isMoving(trip.goal) then
-			lookUp(self, trip, now)
+			lookUp(self, trip, now, view.position)
 		end
 		if due then
 			trip.lookAt = now + LOOKUP_EVERY

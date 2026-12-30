@@ -479,6 +479,23 @@ test("the game moving the character while it is held is not undone", function()
 	eq(world.at.X, -500)
 end)
 
+test("flies to the stored place of an entity before it counts as gone", function()
+	local world = newWorld()
+	local goal = {
+		kind = "entity", label = "the car", reach = 3, height = 2, at = Route.point(600, 1, 0),
+		find = function()
+			return if world.at.X > 500 then { position = Route.point(600, 1, 0) } else nil
+		end,
+	}
+	eq(world.run(goal, 30, is("arrived")).status, "arrived")
+	world = newWorld()
+	goal.find = function() return nil end
+	local result, seconds = world.run(goal, 40, is("failed"))
+	eq(result.reason, "target_lost")
+	eq(world.at.X > 500, true, "went there")
+	eq(seconds < 16, true, "seconds " .. seconds)
+end)
+
 print(("navigation_spec: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("navigation_spec failed")
