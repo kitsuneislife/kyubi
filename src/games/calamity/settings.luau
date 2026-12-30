@@ -237,12 +237,12 @@ add({
 	{
 		id = "FarmRaidRuns",
 		type = "number",
-		default = 1,
+		default = 0,
 		min = 0,
 		max = 20,
 		step = 1,
 		label = "Raids to run",
-		desc = "Stops after this many raids. 0 means no limit.",
+		desc = "Stops after this many raids. 0 means no limit, or one raid per turn in your own order.",
 		shownFor = FOR_RAIDS,
 	},
 	{

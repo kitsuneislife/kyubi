@@ -203,6 +203,12 @@ return function(ctx)
 
 		Side.goTo = goTo
 
+		-- This step can't be done now: the quest is set aside like one that cannot be reached
+		function Side.giveUp(why)
+			unreachable = why
+			kit.setStatus(why)
+		end
+
 		-- A step whose trip was set aside does not hold the queue: other work goes on.
 		local function skipUnreachable(step)
 			return function(...)

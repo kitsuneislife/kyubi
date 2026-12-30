@@ -25,6 +25,7 @@ export type Facts = {
 	complete: boolean,
 	inJob: boolean,
 	car: boolean,
+	carAside: boolean?, -- there is no way to it: left alone for a while
 	talking: boolean, -- a job talk is open
 	verb: string?, -- from job-target, for the target in hand
 	prepared: boolean, -- readiness said go
@@ -79,7 +80,7 @@ function JobFlow.position(facts: Facts): string?
 			return "Leave"
 		end
 		return "Objective"
-	elseif facts.car then
+	elseif facts.car and not facts.carAside then
 		return "Board"
 	elseif facts.call == "ringing" or facts.call == "talking" then
 		return "Answer"
@@ -102,6 +103,8 @@ function JobFlow.ready(facts: Facts): (boolean, string?)
 		return true, nil
 	elseif facts.inRaid then
 		return false, "In a raid. Calls are ignored"
+	elseif facts.carAside then
+		return false, "The car for the job can't be reached"
 	elseif facts.route and facts.route ~= "school" then
 		-- Freelancers have no phone jobs, and a curse user's jobs come from Kagemura
 		return false, `Phone jobs are automatic only for a school, and your route is {facts.route}`

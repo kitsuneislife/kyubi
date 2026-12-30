@@ -24,7 +24,7 @@ export type Rules = {
 	pointsBatch: number, -- 0 leaves points alone (FarmAutoStats off)
 }
 
-export type Memory = { spent: { [string]: number }, current: string? }
+export type Memory = { spent: { [string]: number }, current: string?, best: number? }
 
 export type Check = { action: Action, text: string, note: string? }
 
@@ -54,18 +54,21 @@ function Readiness.step(memory: Memory, facts: Facts, rules: Rules, dt: number):
 	end
 
 	local health = math.floor(facts.health + 0.5)
-	if facts.health < rules.returnHealth and (open("rest") or facts.health <= rules.retreatHealth) then
+	if facts.health <= rules.retreatHealth and facts.health >= (memory.best or -math.huge) + 1 then
+		memory.best, memory.spent.rest = facts.health, 0 -- too hurt to go on, and it does heal
+	end
+	if facts.health < rules.returnHealth and open("rest") then
 		return doing("rest", `Healing before going on, {health}%`)
 	end
 
-	local note: string? = nil
+	local note: string? = if facts.health <= rules.retreatHealth then "Still hurt, and nothing heals" else nil
 	if facts.hunger and facts.hunger < HUNGER_LOW then
 		if facts.hasFood and open("eat") then
 			return doing("eat", "Eating")
 		elseif not facts.hasFood and rules.buyFood and facts.canBuyFood and open("buy") then
 			return doing("buy", "Buying food")
 		end
-		note = if facts.hasFood
+		note = note or if facts.hasFood
 			then "Hungry, and eating did not work"
 			elseif rules.buyFood then "Hungry, and food can't be bought now"
 			else "Hungry. Turn on Buy food"

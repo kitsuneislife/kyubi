@@ -145,8 +145,7 @@ test("waiting for a call fights back when hit", function()
 		local s = booted()
 		if queued then
 			s.toggle("FarmEnabled", true)
-			s.option("FarmPriority1", "Phone Jobs")
-			for i = 2, 5 do s.option("FarmPriority" .. i, "None") end
+			s.option("FarmQueueOn", { "jobs", "nearby" })
 		else
 			s.toggle("FarmAutoPhoneJobs", true)
 		end
@@ -162,6 +161,22 @@ test("waiting for a call fights back when hit", function()
 		assert(punches(s, since) > 0, "stood still while hit, queued " .. tostring(queued))
 		clean(s)
 	end
+end)
+
+test("on the way to a raid the first hit is answered", function()
+	local s = booted()
+	s.toggle("FarmAutoRaid", true)
+	s.advance(3)
+	assert(s.status():find("Disciplinary Pit", 1, true), "not on the way: " .. s.status())
+	local foe = s.enemy({ at = s.position() + Vector3.new(20, 0, 0) })
+	s.advance(0.4) -- the list of enemies is renewed every 0.25 s
+	s.tree.set(foe.root, "Position", s.position() + Vector3.new(6, 0, 0))
+	inCombat(s, true)
+	local since = now(s)
+	myHealth(s, 92)
+	s.advance(4)
+	assert(punches(s, since) > 0, "walked on while hit: " .. s.status())
+	clean(s)
 end)
 
 test("a veil needs no more energy than the character can hold", function()

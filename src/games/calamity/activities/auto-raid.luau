@@ -111,7 +111,7 @@ local STATES: { [string]: Machine.State } = {
 		end,
 		step = function(self: AutoRaid, facts: any, dt: number)
 			local hands, raid = self._s.hands, self._s.raid
-			if self._me.inCombat and hands.defend() then
+			if hands.defend() then -- asked every frame: the first hit only shows against the health before it
 				self._stoodAt = 0
 				self._text = "Fighting back before the raid"
 				return
@@ -416,6 +416,15 @@ function AutoRaid.ready(self: AutoRaid): (boolean, string?)
 		return false, "Its turn is over"
 	end
 	return ok, reason
+end
+
+-- The level the chosen raid asks for, when it is missing.
+function AutoRaid.needs(self: AutoRaid): any
+	local raid = self._facts and not self._facts.inRaid and RaidList.byId(self._facts.chosen)
+	if raid and raid.level and self._facts.level < raid.level then
+		return { kind = "level", text = select(2, RaidFlow.ready(self._facts)) }
+	end
+	return nil
 end
 
 function AutoRaid.busy(self: AutoRaid): boolean

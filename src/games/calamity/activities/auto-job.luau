@@ -12,6 +12,7 @@ local Readiness = require("../decide/readiness")
 
 local FOREVER = 900 -- seconds: a job has no time of its own; its states start over in themselves
 local CLOCK_AGAIN = 300 -- seconds to leave a phone that does not clock in, so that other goals get their turn
+local CAR_AGAIN = 120 -- seconds before trying a car there was no way to once more (standard for things set aside)
 local MIN_LOST, DEFAULT_RETURN, DEFAULT_RETREAT = 3, 70, 35
 
 export type Services = {
@@ -43,6 +44,7 @@ type Data = {
 	_now: number,
 	_dt: number,
 	_endedAt: number,
+	_carUntil: number, -- the car is left alone until then
 	_text: string,
 	_ready: Readiness.Memory,
 	_readyText: string,
@@ -126,6 +128,9 @@ local STATES: { [string]: Machine.State } = {
 					kind = "point", key = "car", label = "the car", at = car.at, reach = 4.8, height = 2.2, lift = 20,
 				})
 				if status ~= "arrived" then
+					if status == "aside" then
+						self._carUntil = self._now + CAR_AGAIN
+					end
 					return
 				end
 			end
@@ -171,6 +176,7 @@ function AutoJob.new(services: Services): AutoJob
 		_now = 0,
 		_dt = 0,
 		_endedAt = -math.huge,
+		_carUntil = 0,
 		_text = "Looking at the job",
 		_ready = Readiness.new(),
 		_readyText = "Getting ready for a job",
@@ -216,6 +222,9 @@ function AutoJob.refresh(self: AutoJob, now: number, dt: number)
 		end
 		self._objectives:reset()
 	end
+	if not job.car or job.car.boarding then
+		self._carUntil = 0 -- the next one may be reachable
+	end
 	local verb: string? = nil
 	if job.inJob then
 		verb = self._objectives:look(job, me, now, s.serverNow())
@@ -239,6 +248,7 @@ function AutoJob.refresh(self: AutoJob, now: number, dt: number)
 		complete = job.complete,
 		inJob = job.inJob,
 		car = job.car ~= nil,
+		carAside = now < self._carUntil,
 		talking = job.talk ~= nil or (job.window and job.inJob),
 		verb = verb,
 		prepared = ready.action == "go",
