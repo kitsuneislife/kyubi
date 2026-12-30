@@ -184,7 +184,13 @@ function Goals._limit(self: Goals): string?
 end
 
 function Goals._replan(self: Goals)
-	self._goal = self._s.get("FarmGoal")
+	local goal = self._s.get("FarmGoal")
+	if goal ~= self._goal then -- a goal chosen midway starts with clean records, as Start does
+		self._goal = goal
+		for _, activity in self._s.activities do
+			ask(activity, "newRun")
+		end
+	end
 	local active = self._active
 	local wanted = active ~= nil and self._enabled[active] == true
 	local plan = GoalArguments.resolve(self._s.get, self._s.reroll)
@@ -340,6 +346,10 @@ function Goals.step(self: Goals, dt: number)
 		self._byId.raid:setArguments(self._plan.arguments.raid)
 	end
 
+	-- a call nobody asked for may ring: only the job itself takes the character
+	if committed == "jobs" and not self._enabled.jobs and self._finish ~= "jobs" and not jobs:playing() then
+		committed = nil
+	end
 	if committed then
 		if self._finish == committed or self._enabled[committed] then
 			self:_runAlone(committed, dt, if self._enabled[committed] then "running" else "finishing", "")

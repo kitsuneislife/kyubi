@@ -45,6 +45,9 @@ local function setup(settings)
 				return world.committed == id
 			end
 		end
+		function one:newRun()
+			world.newRuns = (world.newRuns or 0) + 1
+		end
 		function one:start()
 			world.started = id
 		end
@@ -70,6 +73,9 @@ local function setup(settings)
 			end
 		end
 		if id == "jobs" then
+			function one:playing()
+				return world.committed == id and not world.ringing
+			end
 			function one:answer()
 				world.answered = true
 			end
@@ -240,6 +246,26 @@ test("with nothing to run the text names the goal's own entry, not a helper besi
 	local text = world.run(0.2).text
 	eq(string.find(text, "Get vouched", 1, true), nil, text)
 	eq(string.sub(text, 1, 8), "Waiting:", text)
+end)
+
+test("a call outside the plan does not stop the goal, the job itself does", function()
+	local world = setup({ FarmGoal = "boss" })
+	world.goals:start()
+	world.run(1)
+	world.committed, world.ringing = "jobs", true
+	eq(world.run(1).activity, "boss")
+	world.ringing = false
+	eq(world.run(1).state, "blocked")
+end)
+
+test("a goal changed midway starts with clean records", function()
+	local world = setup({ FarmGoal = "job" })
+	world.goals:start()
+	world.run(1)
+	local before = world.newRuns
+	world.settings.FarmGoal = "raid"
+	world.run(1)
+	eq(world.newRuns, before * 2)
 end)
 
 test("two activities with one id are refused", function()
