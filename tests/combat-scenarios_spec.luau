@@ -1,0 +1,130 @@
+-- The whole built bundle fighting in the fake Roblox of tests/harness: what the pure specs cannot see.
+-- Run: build/build.sh && tests/harness/pack.sh && luau tests/combat-scenarios_spec.luau
+-- Positions, damage and answers are scripted here; nothing says how the real game behaves.
+local Scenario = require("./harness/scenario")
+
+local Vector3 = Scenario.Vector3
+local passed, failed = 0, 0
+local function test(name: string, fn: () -> ())
+	local ok, err = pcall(fn)
+	if ok then
+		passed += 1
+	else
+		failed += 1
+		print("FAIL " .. name .. ": " .. tostring(err))
+	end
+end
+local function booted()
+	local s = Scenario.boot()
+	local problem = s.bootProblem()
+	if problem then
+		error("did not boot: " .. problem, 2)
+	end
+	return s
+end
+local function clean(s)
+	local e = s.world.sched.errors[1]
+	if e then
+		error(e.message .. "\n" .. e.trace, 2)
+	end
+end
+local function now(s): number
+	return s.world.sched.now
+end
+local function myHealth(s, health: number)
+	s.tree.set(s.world.humanoid, "Health", health)
+end
+local function punches(s, since: number?): number
+	return #s.called("VirtualKeys", "M1", since)
+end
+-- Runs in steps of 0.1 s and gives each to look
+local function watch(s, seconds: number, look: () -> ())
+	for _ = 1, math.floor(seconds * 10 + 0.5) do
+		s.advance(0.1)
+		look()
+	end
+end
+local function raid(foeAt)
+	local s = booted()
+	s.toggle("FarmAutoRaid", true)
+	s.startRaid("pit")
+	local foe = s.raidFoe("pit", foeAt or Vector3.new(6, 3, 0))
+	return s, foe
+end
+
+test("a long trip to the enemy is not time without damage", function()
+	local s = booted()
+	s.toggle("FarmAutoPhoneJobs", true)
+	s.advance(2)
+	local pin = Vector3.new(-1500, 3, 3000)
+	s.startJob({ { kind = "curse", at = pin } })
+	s.enemy({ at = pin })
+	for _ = 1, 600 do
+		if (s.position() - pin).Magnitude < 15 then
+			break
+		end
+		s.advance(0.1)
+	end
+	local arrived = now(s)
+	assert(arrived > 14, "too short a trip to tell")
+	s.advance(5)
+	assert(punches(s, arrived) > 5, "did not fight on arrival: " .. s.status())
+	clean(s)
+end)
+
+test("a retreat is not time without damage", function()
+	local s = raid()
+	s.toggle("FarmLowHpSafe", true)
+	s.advance(3)
+	assert(punches(s) > 3, "did not fight: " .. s.status())
+	myHealth(s, 15)
+	s.advance(14)
+	local back = now(s)
+	assert(punches(s, back - 5) == 0, "fought while hiding")
+	myHealth(s, 100)
+	s.advance(5)
+	assert(punches(s, back) > 3, "did not come back: " .. s.status())
+	clean(s)
+end)
+
+test("stays out of a danger zone until it ends", function()
+	local s, foe = raid()
+	s.advance(2)
+	s.ctx().ParryEngine.dangerZones[foe.model] = { till = now(s) + 1e9, radius = 14 }
+	local zone = s.ctx().ParryEngine.dangerZones[foe.model]
+	s.advance(1.5)
+	local changes, last, closest = 0, s.status(), math.huge
+	watch(s, 4, function()
+		if s.status() ~= last then
+			changes, last = changes + 1, s.status()
+		end
+		closest = math.min(closest, (s.position() - foe.root.Position).Magnitude)
+	end)
+	assert(changes <= 4, changes .. " status changes")
+	assert(closest > 14, "went back in, to " .. closest)
+	zone.till = 0
+	local ended = now(s)
+	s.advance(3)
+	assert(punches(s, ended) > 3, "did not come back: " .. s.status())
+	clean(s)
+end)
+
+test("self-defense finishes the enemy it started on", function()
+	local s = booted()
+	s.toggle("FarmAutoBoss", true)
+	s.advance(1)
+	local foe = s.enemy({ at = s.position() + Vector3.new(6, 0, 0), health = 100 })
+	s.advance(1)
+	myHealth(s, 90)
+	for step = 1, 12 do
+		s.advance(1)
+		s.hurt(foe, 100 - step * 4)
+	end
+	assert(punches(s, now(s) - 3) > 3, "left it at half health: " .. s.status())
+	clean(s)
+end)
+
+print(string.format("combat-scenarios_spec: %d passed, %d failed", passed, failed))
+if failed > 0 then
+	error("combat-scenarios_spec failed", 0)
+end

@@ -17,6 +17,7 @@ return function(ctx)
 
 	local EXECUTE_GAP = 0.65
 	local ASIDE_SEC, SPARE_SEC = 8, 30
+	local GAP_SEC = 0.5 -- something else had the character in between
 	local APPROACH_REACH = 20
 	local CROWD_RADIUS, CROWD_EVERY = 14, 0.25
 	local STYLES = {
@@ -25,7 +26,7 @@ return function(ctx)
 
 	-- What this tick is about; the hands read it
 	local at = { char = nil, hrp = nil, target = nil, root = nil, dt = 0, now = 0, defense = nil }
-	local bestHealth, lastDropAt = math.huge, 0
+	local bestHealth, lastDropAt, lastTickAt = math.huge, 0, 0
 	local crowd, crowdAt = {}, 0
 
 	local function setting(id)
@@ -151,9 +152,10 @@ return function(ctx)
 			crowdAt = 0
 		elseif health < bestHealth - 0.5 then
 			bestHealth, lastDropAt = health, now
-		elseif defending then
-			lastDropAt += dt -- time spent defending doesn't count
+		elseif defending or now - lastTickAt > GAP_SEC or not fight:isFighting() then
+			lastDropAt += now - lastTickAt -- only time spent hitting it counts
 		end
+		lastTickAt = now
 
 		local downed = farm.isDownedExecuteTarget(target, health)
 		if downed and sustainState.spareDowned then
@@ -165,6 +167,8 @@ return function(ctx)
 		at.defense = GameAdapter.getDefenseState()
 		local distance = (root.Position - myHrp.Position).Magnitude
 		local zone = ParryEngine.dangerZones[target]
+		local dangerLasts = zone ~= nil and now < zone.till
+			and now - (GameAdapter.lastDashFireAt or 0) >= limits.dodgeYieldSec
 		local keep, status = fight:step({
 			enemy = target,
 			id = ids[target],
@@ -172,8 +176,8 @@ return function(ctx)
 			distance = distance,
 			health = math.clamp(health / math.max(maxHealth, 1) * 100, 0, 100),
 			now = now,
-			inDanger = zone ~= nil and now < zone.till and distance < zone.radius + 3
-				and now - (GameAdapter.lastDashFireAt or 0) >= limits.dodgeYieldSec,
+			inDanger = dangerLasts and distance < zone.radius + 1,
+			dangerLasts = dangerLasts,
 			rolling = reason == "rolling",
 			defending = defending == true,
 			countering = ParryEngine.isInCounterStance(target, now) == true,
