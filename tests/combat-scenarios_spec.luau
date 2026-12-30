@@ -73,6 +73,73 @@ local function raid(foeAt)
 	return s, foe
 end
 
+-- The boss farm on, at level 50, with bosses in the journal: { key = { at, paid seconds } }
+local function bossFarm(bosses)
+	local s = booted()
+	s.attribute("Level", 50)
+	local names = {}
+	for key, boss in bosses do
+		local name = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
+		table.insert(s.ctx().scene.JournalMod.Bosses, { Key = key, Name = name, Kind = "WorldBoss" })
+		s.world.data.bossWhere[key] = boss.at
+		if boss.paid then
+			s.attribute("BossPaid_" .. key, s.world.workspace:GetServerTimeNow() + boss.paid)
+		end
+		names[name] = true
+	end
+	s.ctx().S.farm.bossTargets = names
+	s.toggle("FarmAutoBoss", true)
+	return s
+end
+
+test("goes to the boss with the full reward, and says why", function()
+	local s = bossFarm({
+		choso = { at = Vector3.new(-2600, 3, 3000), paid = 600 },
+		jogo = { at = Vector3.new(-1500, 3, 3000) },
+		yuta = { at = Vector3.new(-2700, 3, 3000) },
+	})
+	s.advance(2)
+	assert(s.status():find("^Going to Jogo, %d+ studs") and s.status():find("full reward", 1, true), s.status())
+	local rows = table.concat(s.ctx().farm.bossBoard(s.world.character, s.position(), now(s)), "\n")
+	assert(rows:find("Choso: reward in", 1, true), rows)
+	assert(rows:find("Yuta: level 55 advised, you are 50", 1, true), rows)
+	-- Nobody opens the gate: this boss is set aside, and the farm says so instead of standing there
+	s.advance(60, function() return s.status():find("could not start it", 1, true) ~= nil end)
+	assert(s.status():find("Jogo: could not start it", 1, true), s.status())
+	clean(s)
+end)
+
+test("a live boss obeys the reward, the level and the mammoth switch", function()
+	local function fights(name: string, setup: (any) -> ()?, attrs: any?): boolean
+		local s = bossFarm({ choso = { at = Vector3.new(-9000, 3, 3000), paid = if name == "Choso" then 600 else nil } })
+		s.ctx().S.farm.bossTargets.Yuta = true
+		if setup then
+			setup(s)
+		end
+		s.enemy({ name = name, at = s.position() + Vector3.new(6, 0, 0), boss = attrs == nil, attrs = attrs })
+		s.advance(3)
+		clean(s)
+		return punches(s) > 0
+	end
+	assert(not fights("Choso"), "fought without the full reward")
+	assert(fights("Choso", function(s) s.ctx().store:set("FarmBossSkipRewardCd", false) end), "the reward switch does nothing")
+	assert(not fights("Yuta"), "fought above its level")
+	assert(fights("Yuta", function(s) s.ctx().store:set("FarmBossAboveLevel", true) end), "the level switch does nothing")
+	assert(not fights("Curse_Spider", nil, { Mammoth = true }), "fought a mammoth nobody chose")
+	assert(fights("Curse_Spider", function(s) s.ctx().store:set("FarmMammoths", true) end, { Mammoth = true }), "no mammoths")
+end)
+
+test("does not leave a boss fight that shows no boss for a moment", function()
+	local s = bossFarm({ jogo = { at = Vector3.new(-1500, 3, 3000) } })
+	s.tree.setAttr(s.world.character, "InBossFight", "choso")
+	local from = s.position()
+	s.advance(8)
+	assert((s.position() - from).Magnitude < 5, "left the fight: " .. s.status())
+	s.advance(8)
+	assert(s.status():find("Going to Jogo", 1, true), "waits without end: " .. s.status())
+	clean(s)
+end)
+
 test("a long trip to the enemy is not time without damage", function()
 	local s = booted()
 	s.toggle("FarmAutoPhoneJobs", true)
