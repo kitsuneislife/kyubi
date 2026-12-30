@@ -71,7 +71,7 @@ add({
 			option("grade", "Auto grade up", nil, "Finds what your next grade needs and does it."),
 			option("raid", "Auto raid", nil, "Enters the raid you chose and fights every wave."),
 			option("boss", "Farm bosses", nil, "Fights the bosses you chose as they come back."),
-			option("reroll", "Reroll", nil, "Quests and raids up to level 60, for new spins."),
+			option("reroll", "Reroll", nil, "Quests and raids up to level 60, for new spins. Spends your stat points, Curse Points and yen on its own build."),
 			option("custom", "Custom", nil, "Your own list, in your own order."),
 		},
 	},
@@ -242,7 +242,7 @@ add({
 		max = 20,
 		step = 1,
 		label = "Raids to run",
-		desc = "Stops after this many raids. 0 means no limit, or one raid per turn in your own order.",
+		desc = "Stops after this many raids. 0 means no limit. In your own order with others, it is raids per turn, and 0 runs one.",
 		shownFor = FOR_RAIDS,
 	},
 	{
